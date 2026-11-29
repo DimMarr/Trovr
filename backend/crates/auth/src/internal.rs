@@ -1,6 +1,4 @@
-use argon2::Argon2;
-use argon2::password_hash::rand_core::OsRng;
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use async_trait::async_trait;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
@@ -163,9 +161,9 @@ impl InternalValidator {
 }
 
 fn hash_password(password: &[u8]) -> Result<String, AuthError> {
-    let salt = SaltString::generate(&mut OsRng);
+    // Draws a random 16-byte salt from the operating system (getrandom).
     Argon2::default()
-        .hash_password(password, &salt)
+        .hash_password(password)
         .map(|hash| hash.to_string())
         .map_err(|e| AuthError::Hash(e.to_string()))
 }
@@ -197,5 +195,41 @@ impl TokenValidator for InternalValidator {
             email: claims.email,
             display_name: claims.name,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Hashed by argon2 0.5 (`SaltString::generate`), the format of the
+    /// credentials already stored in deployed databases.
+    const ARGON2_0_5_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$nJ/6wq/8ZmF5kJ5s/Bn3+w$W6X2fq4HRHtNKkLCfgurJV8Y+oJVuavD9hCdjFXkAPg";
+
+    #[test]
+    fn hashes_stored_by_earlier_versions_still_verify() {
+        verify_password(b"correct horse battery staple", ARGON2_0_5_HASH)
+            .expect("the right password should verify");
+        assert!(matches!(
+            verify_password(b"wrong password", ARGON2_0_5_HASH),
+            Err(AuthError::InvalidCredentials)
+        ));
+    }
+
+    #[test]
+    fn hashes_use_a_fresh_salt_and_the_same_phc_format() {
+        let first = hash_password(b"secret").expect("hash should compute");
+        let second = hash_password(b"secret").expect("hash should compute");
+        assert_ne!(first, second);
+        assert!(first.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
+        verify_password(b"secret", &first).expect("a fresh hash should verify");
+    }
+
+    #[test]
+    fn malformed_hashes_are_a_hashing_error() {
+        assert!(matches!(
+            verify_password(b"secret", "not a phc string"),
+            Err(AuthError::Hash(_))
+        ));
     }
 }
