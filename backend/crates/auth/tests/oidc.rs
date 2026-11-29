@@ -288,3 +288,103 @@ async fn validate_succeeds_when_configured_issuer_has_a_trailing_slash() {
 
     assert_eq!(user.subject, "user-88");
 }
+
+/// A mock IdP whose endpoints must be hit exactly the given number of times
+/// (checked when the server is dropped).
+async fn start_counting_idp(discovery_calls: u64, jwks_calls: u64) -> MockServer {
+    let mock_server = MockServer::start().await;
+    let issuer = mock_server.uri();
+    Mock::given(method("GET"))
+        .and(path("/.well-known/openid-configuration"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "issuer": issuer,
+            "jwks_uri": format!("{issuer}/jwks"),
+        })))
+        .expect(discovery_calls)
+        .mount(&mock_server)
+        .await;
+    let jwks_value: serde_json::Value = serde_json::from_str(TEST_JWKS_JSON).unwrap();
+    Mock::given(method("GET"))
+        .and(path("/jwks"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&jwks_value))
+        .expect(jwks_calls)
+        .mount(&mock_server)
+        .await;
+    mock_server
+}
+
+#[tokio::test]
+async fn validate_fetches_the_signing_keys_once_for_many_requests() {
+    let (pool, _container) = start_migrated_postgres().await;
+    let mock_server = start_counting_idp(1, 1).await;
+    let issuer = mock_server.uri();
+    let validator = OidcValidator::new(pool, issuer.clone(), "trovr-client".to_string());
+    let token = sign_test_token(&issuer, "trovr-client", "user-1", "a@example.com", "A");
+
+    for _ in 0..3 {
+        validator
+            .validate(&token)
+            .await
+            .expect("token should validate");
+    }
+}
+
+#[tokio::test]
+async fn forged_key_ids_do_not_flood_the_identity_provider() {
+    let (pool, _container) = start_migrated_postgres().await;
+    // Unknown kids only refresh the keys once the last fetch is old enough,
+    // so tokens right after the first fetch reuse the cached keys.
+    let mock_server = start_counting_idp(1, 1).await;
+    let issuer = mock_server.uri();
+    let validator = OidcValidator::new(pool, issuer.clone(), "trovr-client".to_string());
+    let good = sign_test_token(&issuer, "trovr-client", "user-1", "a@example.com", "A");
+    validator
+        .validate(&good)
+        .await
+        .expect("token should validate");
+
+    let encoding_key = EncodingKey::from_rsa_pem(TEST_OIDC_PRIVATE_KEY_PEM.as_bytes()).unwrap();
+    let claims: serde_json::Value =
+        serde_json::from_slice(&decode_part(good.split('.').nth(1).unwrap())).unwrap();
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some("rotated-key".to_string());
+    let unknown = encode(&header, &claims, &encoding_key).unwrap();
+
+    for _ in 0..2 {
+        assert!(validator.validate(&unknown).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn tokens_from_another_issuer_never_reach_the_identity_provider() {
+    let (pool, _container) = start_migrated_postgres().await;
+    let mock_server = start_counting_idp(0, 0).await;
+    let validator = OidcValidator::new(pool, mock_server.uri(), "trovr-client".to_string());
+    let token = sign_test_token(
+        "https://elsewhere.example.com",
+        "trovr-client",
+        "user-1",
+        "a@example.com",
+        "A",
+    );
+
+    assert!(validator.validate(&token).await.is_err());
+    assert!(validator.validate("not-a-jwt").await.is_err());
+}
+
+fn decode_part(part: &str) -> Vec<u8> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut bits = 0u32;
+    let mut count = 0;
+    let mut out = Vec::new();
+    for byte in part.bytes() {
+        let value = ALPHABET.iter().position(|&c| c == byte).unwrap() as u32;
+        bits = (bits << 6) | value;
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+        }
+    }
+    out
+}
