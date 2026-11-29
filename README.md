@@ -77,7 +77,7 @@ The API reads its configuration from environment variables.
 | `APP__AUTH_MODE` | `internal` | `internal`, `oidc` or `both` |
 | `APP__JWT_PRIVATE_KEY_PEM` | *required* | RSA private key (PEM) signing internal access tokens |
 | `APP__JWT_PUBLIC_KEY_PEM` | *required* | Matching public key (PEM) |
-| `APP__AUTH_ALLOW_REGISTRATION` | `false` | Whether anyone may create an internal account |
+| `APP__AUTH_ALLOW_REGISTRATION` | `false` | Whether anyone may create an internal account (internal emails are not verified: with registration open, anyone can claim an address and receive shares sent to it, see #49) |
 | `APP__OIDC_ISSUER_URL` | — | OIDC issuer; required with `oidc` or `both` |
 | `APP__OIDC_CLIENT_ID` | — | OIDC client id; access tokens must carry it in `aud`; required with `oidc` or `both` |
 | `APP__S3_ENDPOINT_URL` | — (AWS S3) | How the API reaches the S3-compatible storage |
