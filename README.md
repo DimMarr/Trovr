@@ -13,7 +13,7 @@
 - **Stateless and horizontally scalable**: one Rust binary, all state in PostgreSQL (metadata) and object storage (bytes). Any replica can serve any request.
 - **Direct-to-storage transfers**: browsers upload and download through presigned URLs; file bytes never go through the API.
 - **Pluggable sign-in**: built-in accounts (argon2, RS256 JWTs), any OIDC-compliant provider such as Keycloak, or both.
-- **Sharing**: viewer/editor access inherited by whole folders, revocable and optionally expiring read-only public links.
+- **Sharing**: viewer/editor access inherited by whole folders, revocable and optionally expiring read-only public links. Everything inside a folder belongs to the folder's owner, whoever added it, so revoking a share revokes all access.
 - **Versions and trash**: every upload of a file keeps the previous versions downloadable; deleted items go to a restorable trash.
 - **S3-compatible storage**: AWS S3, Garage, MinIO, OVHcloud Object Storage, … (Garage is used for local development and the integration tests).
 

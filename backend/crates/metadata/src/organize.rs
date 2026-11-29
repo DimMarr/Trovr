@@ -68,6 +68,32 @@ impl NodeStore {
         .fetch_one(&mut *tx)
         .await?;
 
+        // A node belongs to the owner of the tree it is in: moving it into
+        // another owner's tree hands the whole subtree over.
+        let node = sqlx::query_as::<_, Node>(
+            "WITH RECURSIVE subtree AS (
+                 SELECT id FROM nodes WHERE id = $1
+                 UNION ALL
+                 SELECT c.id FROM nodes c JOIN subtree s ON c.parent_id = s.id
+             ),
+             new_owner AS (
+                 SELECT COALESCE((SELECT owner_id FROM nodes WHERE id = $2), $3) AS id
+             ),
+             updated AS (
+                 UPDATE nodes n SET owner_id = (SELECT id FROM new_owner)
+                 FROM subtree s
+                 WHERE n.id = s.id AND n.owner_id <> (SELECT id FROM new_owner)
+                 RETURNING n.*
+             )
+             SELECT * FROM updated WHERE id = $1",
+        )
+        .bind(node_id)
+        .bind(new_parent_id)
+        .bind(node.owner_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .unwrap_or(node);
+
         tx.commit().await?;
 
         Ok(node)

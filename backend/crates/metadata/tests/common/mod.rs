@@ -63,9 +63,14 @@ pub fn content(storage_key: &str, size_bytes: i64) -> NewContent {
     }
 }
 
-pub fn new_file(owner_id: Uuid, parent_id: Option<Uuid>, name: &str, storage_key: &str) -> NewFile {
+pub fn new_file(
+    created_by: Uuid,
+    parent_id: Option<Uuid>,
+    name: &str,
+    storage_key: &str,
+) -> NewFile {
     NewFile {
-        owner_id,
+        created_by,
         parent_id,
         name: name.to_string(),
         mime_type: "text/plain".to_string(),

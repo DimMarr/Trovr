@@ -18,9 +18,10 @@ impl NodeStore {
         Self { pool }
     }
 
+    /// Creates a folder; see [`NewFile::created_by`] for who owns it.
     pub async fn create_folder(
         &self,
-        owner_id: Uuid,
+        created_by: Uuid,
         parent_id: Option<Uuid>,
         name: &str,
     ) -> Result<Node, MetadataError> {
@@ -30,11 +31,13 @@ impl NodeStore {
         }
 
         let node = sqlx::query_as::<_, Node>(
-            "INSERT INTO nodes (parent_id, type, name, owner_id) VALUES ($1, 'folder', $2, $3) RETURNING *",
+            "INSERT INTO nodes (parent_id, type, name, owner_id, created_by) \
+             VALUES ($1, 'folder', $2, COALESCE((SELECT owner_id FROM nodes WHERE id = $1), $3), $3) \
+             RETURNING *",
         )
         .bind(parent_id)
         .bind(name)
-        .bind(owner_id)
+        .bind(created_by)
         .fetch_one(&self.pool)
         .await?;
 
@@ -56,12 +59,13 @@ impl NodeStore {
         // first version, so the node, the version and the pointer between
         // them are written in one transaction.
         let node_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO nodes (parent_id, type, name, owner_id, size_bytes, mime_type) \
-             VALUES ($1, 'file', $2, $3, $4, $5) RETURNING id",
+            "INSERT INTO nodes (parent_id, type, name, owner_id, created_by, size_bytes, mime_type) \
+             VALUES ($1, 'file', $2, COALESCE((SELECT owner_id FROM nodes WHERE id = $1), $3), $3, $4, $5) \
+             RETURNING id",
         )
         .bind(new_file.parent_id)
         .bind(&new_file.name)
-        .bind(new_file.owner_id)
+        .bind(new_file.created_by)
         .bind(new_file.content.size_bytes)
         .bind(&new_file.mime_type)
         .fetch_one(&mut *tx)
@@ -75,7 +79,7 @@ impl NodeStore {
         .bind(&new_file.content.storage_key)
         .bind(new_file.content.size_bytes)
         .bind(&new_file.content.checksum_sha256)
-        .bind(new_file.owner_id)
+        .bind(new_file.created_by)
         .fetch_one(&mut *tx)
         .await?;
 

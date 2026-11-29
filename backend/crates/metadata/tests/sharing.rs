@@ -25,7 +25,8 @@ async fn owners_of_a_node_or_any_ancestor_are_owners() {
     );
     assert_eq!(
         db.store.effective_role(bobs_file.id, bob).await.unwrap(),
-        Some(Role::Owner)
+        None,
+        "creating a node inside someone else's folder grants nothing"
     );
     assert_eq!(db.store.effective_role(folder.id, bob).await.unwrap(), None);
 }

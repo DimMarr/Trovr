@@ -116,8 +116,8 @@ async fn share_requests_are_validated() {
         .await;
     assert_eq!(to_self.status, StatusCode::UNPROCESSABLE_ENTITY);
 
-    // Bob, as an editor, adds a folder inside docs: it is his, so Alice
-    // cannot grant him a lesser role on it.
+    // Bob, as an editor, adds a folder inside docs: it is Alice's, not his,
+    // so she can still grant him a role on it.
     app.state
         .nodes
         .share_with_user(
@@ -129,14 +129,19 @@ async fn share_requests_are_validated() {
         .await
         .unwrap();
     let bobs = folder(&app, &bob, Some(id(&docs)), "bobs").await;
-    let to_owner = app
+    let to_creator = app
         .post(
             &format!("/api/v1/nodes/{}/shares", id(&bobs)),
             &alice.token,
             json!({ "email": "bob@example.com", "role": "viewer" }),
         )
         .await;
-    assert_eq!(to_owner.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        to_creator.status,
+        StatusCode::CREATED,
+        "{:?}",
+        to_creator.body
+    );
 
     let by_editor = app
         .post(
