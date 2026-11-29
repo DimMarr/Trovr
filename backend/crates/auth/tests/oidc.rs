@@ -388,3 +388,48 @@ fn decode_part(part: &str) -> Vec<u8> {
     }
     out
 }
+
+#[tokio::test]
+async fn validate_records_whether_the_provider_verified_the_email() {
+    let (pool, _container) = start_migrated_postgres().await;
+    let mock_server = start_mock_idp().await;
+    let issuer = mock_server.uri();
+    let validator = OidcValidator::new(pool.clone(), issuer.clone(), "trovr-client".to_string());
+    let encoding_key = EncodingKey::from_rsa_pem(TEST_OIDC_PRIVATE_KEY_PEM.as_bytes()).unwrap();
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some("test-key-1".to_string());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+
+    let cases = [
+        ("verified", json!(true), true),
+        ("as-string", json!("true"), true),
+        ("unverified", json!(false), false),
+        ("absent", serde_json::Value::Null, false),
+    ];
+    for (subject, claim, expected) in cases {
+        let mut claims = json!({
+            "sub": subject, "iss": issuer, "aud": "trovr-client",
+            "email": format!("{subject}@example.com"), "name": subject,
+            "iat": now, "exp": now + 3600,
+        });
+        if !claim.is_null() {
+            claims["email_verified"] = claim;
+        }
+        let token = encode(&header, &claims, &encoding_key).unwrap();
+        validator
+            .validate(&token)
+            .await
+            .expect("token should validate");
+
+        let verified: bool =
+            sqlx::query_scalar("SELECT email_verified FROM users WHERE subject = $1")
+                .bind(subject)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(verified, expected, "{subject}");
+    }
+}

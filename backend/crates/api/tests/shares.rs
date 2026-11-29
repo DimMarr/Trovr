@@ -171,13 +171,34 @@ async fn share_requests_are_validated() {
         StatusCode::NOT_FOUND
     );
 
-    sqlx::query(
-        "INSERT INTO users (issuer, subject, email, display_name) \
-         VALUES ('https://idp.example.com', 'carol', 'carol@example.com', 'Carol')",
-    )
-    .execute(&app.state.pool)
-    .await
-    .unwrap();
+    // An unverified provider account with Carol's address changes nothing.
+    let insert = "INSERT INTO users (issuer, subject, email, display_name, email_verified) \
+                  VALUES ('https://idp.example.com', $1, 'carol@example.com', 'Carol', $2)";
+    sqlx::query(insert)
+        .bind("unverified")
+        .bind(false)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+    let to_carol = app
+        .post(
+            &uri,
+            &alice.token,
+            json!({ "email": "carol@example.com", "role": "viewer" }),
+        )
+        .await;
+    assert_eq!(to_carol.status, StatusCode::CREATED, "{:?}", to_carol.body);
+    assert_eq!(to_carol.body["user"]["id"], carol.id.to_string());
+
+    // Two verified provider accounts with the same address are ambiguous.
+    for subject in ["carol-a", "carol-b"] {
+        sqlx::query(insert)
+            .bind(subject)
+            .bind(true)
+            .execute(&app.state.pool)
+            .await
+            .unwrap();
+    }
     let ambiguous = app
         .post(
             &uri,

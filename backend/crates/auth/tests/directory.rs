@@ -67,15 +67,50 @@ async fn users_are_found_by_normalized_email() {
             .unwrap()
             .is_empty()
     );
+}
 
-    insert_user(&pool, "https://idp.example.com", "alice@example.com", true).await;
-    assert_eq!(
-        find_users_by_email(&pool, "alice@example.com")
-            .await
-            .unwrap()
-            .len(),
-        2
-    );
+async fn insert_oidc_user(pool: &PgPool, subject: &str, email: &str, verified: bool) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO users (issuer, subject, email, display_name, email_verified) \
+         VALUES ('https://idp.example.com', $1, $2, $1, $3) RETURNING id",
+    )
+    .bind(subject)
+    .bind(email)
+    .bind(verified)
+    .fetch_one(pool)
+    .await
+    .expect("user insert should succeed")
+}
+
+async fn ids(pool: &PgPool, email: &str) -> Vec<Uuid> {
+    find_users_by_email(pool, email)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|user| user.id)
+        .collect()
+}
+
+#[tokio::test]
+async fn unverified_provider_emails_never_match() {
+    let (pool, _container) = start_migrated_postgres().await;
+    insert_oidc_user(&pool, "mallory", "bob@example.com", false).await;
+
+    assert!(ids(&pool, "bob@example.com").await.is_empty());
+}
+
+#[tokio::test]
+async fn verified_provider_accounts_win_over_internal_ones() {
+    let (pool, _container) = start_migrated_postgres().await;
+    // Someone registered Bob's address as an internal account first.
+    let squatter = insert_user(&pool, "internal", "bob@example.com", true).await;
+    assert_eq!(ids(&pool, "bob@example.com").await, vec![squatter]);
+
+    let bob = insert_oidc_user(&pool, "bob", "bob@example.com", true).await;
+    assert_eq!(ids(&pool, "bob@example.com").await, vec![bob]);
+
+    let other = insert_oidc_user(&pool, "bob-2", "bob@example.com", true).await;
+    assert_eq!(ids(&pool, "bob@example.com").await, vec![bob, other]);
 }
 
 #[tokio::test]

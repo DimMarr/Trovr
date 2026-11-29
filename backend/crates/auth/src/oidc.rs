@@ -24,8 +24,25 @@ struct OidcClaims {
     email: Option<String>,
     #[serde(default)]
     name: Option<String>,
+    /// Some providers send it as a string.
+    #[serde(default, deserialize_with = "lenient_bool")]
+    email_verified: bool,
     exp: i64,
     iat: i64,
+}
+
+fn lenient_bool<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Lenient {
+        Bool(bool),
+        Text(String),
+    }
+    Ok(match Option::<Lenient>::deserialize(deserializer)? {
+        Some(Lenient::Bool(value)) => value,
+        Some(Lenient::Text(text)) => text.eq_ignore_ascii_case("true"),
+        None => false,
+    })
 }
 
 /// How long fetched signing keys are trusted before being refreshed.
@@ -177,12 +194,14 @@ impl TokenValidator for OidcValidator {
             "WITH existing AS (
                  SELECT id, is_active FROM users
                  WHERE issuer = $1 AND subject = $2 AND email = $3 AND display_name = $4
+                   AND email_verified = $5
              ),
              upserted AS (
-                 INSERT INTO users (issuer, subject, email, display_name)
-                 SELECT $1, $2, $3, $4 WHERE NOT EXISTS (SELECT 1 FROM existing)
+                 INSERT INTO users (issuer, subject, email, display_name, email_verified)
+                 SELECT $1, $2, $3, $4, $5 WHERE NOT EXISTS (SELECT 1 FROM existing)
                  ON CONFLICT (issuer, subject) DO UPDATE
-                 SET email = EXCLUDED.email, display_name = EXCLUDED.display_name, updated_at = now()
+                 SET email = EXCLUDED.email, display_name = EXCLUDED.display_name,
+                     email_verified = EXCLUDED.email_verified, updated_at = now()
                  RETURNING id, is_active
              )
              SELECT id, is_active FROM existing UNION ALL SELECT id, is_active FROM upserted",
@@ -191,6 +210,7 @@ impl TokenValidator for OidcValidator {
         .bind(&claims.sub)
         .bind(&email)
         .bind(&display_name)
+        .bind(claims.email_verified)
         .fetch_one(&self.pool)
         .await?;
 

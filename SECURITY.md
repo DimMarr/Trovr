@@ -24,6 +24,6 @@ Out of scope: vulnerabilities in PostgreSQL, the object storage or the identity 
 
 ## Deployment hardening
 
-- Keep `APP__AUTH_ALLOW_REGISTRATION=false` on instances reachable from the internet unless open sign-up is intended.
+- Keep `APP__AUTH_ALLOW_REGISTRATION=false` on instances reachable from the internet unless open sign-up is intended. Internal emails are not verified yet ([#49](https://github.com/DimMarr/Trovr/issues/49)): with open registration, someone can register another person's address first and receive the shares sent to it.
 - Serve the web client and the object storage over HTTPS only; presigned URLs and access tokens are bearer credentials.
 - Store `APP__JWT_PRIVATE_KEY_PEM`, the database URL and the S3 credentials in a secret manager (the Helm chart's `secrets.existingSecret`), never in values files committed to git.
