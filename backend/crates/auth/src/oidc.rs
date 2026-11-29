@@ -168,7 +168,7 @@ impl TokenValidator for OidcValidator {
         let kid = header
             .kid
             .ok_or_else(|| AuthError::InvalidToken("token header is missing a kid".to_string()))?;
-        if unverified_issuer(token, header.alg)? != self.issuer_url {
+        if unverified_issuer(token)? != self.issuer_url {
             return Err(AuthError::InvalidToken("unexpected issuer".to_string()));
         }
 
@@ -230,12 +230,7 @@ impl TokenValidator for OidcValidator {
 
 /// Reads `iss` without checking the signature; only used to reject tokens
 /// early, never to trust them.
-fn unverified_issuer(token: &str, alg: Algorithm) -> Result<String, AuthError> {
-    let mut validation = Validation::new(alg);
-    validation.insecure_disable_signature_validation();
-    validation.validate_exp = false;
-    validation.validate_aud = false;
-    validation.required_spec_claims.clear();
-    let data = decode::<UnverifiedIssuer>(token, &DecodingKey::from_secret(&[]), &validation)?;
-    Ok(data.claims.iss.trim_end_matches('/').to_string())
+fn unverified_issuer(token: &str) -> Result<String, AuthError> {
+    let claims = jsonwebtoken::dangerous::insecure_decode_claims::<UnverifiedIssuer>(token)?;
+    Ok(claims.iss.trim_end_matches('/').to_string())
 }
