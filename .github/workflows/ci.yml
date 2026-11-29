@@ -22,7 +22,7 @@ jobs:
       # Builds against the committed .sqlx cache: proves it matches the queries.
       SQLX_OFFLINE: "true"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -45,7 +45,7 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # Uses the version pinned by "packageManager" in package.json.
       - uses: pnpm/action-setup@v6
         with:
@@ -71,7 +71,7 @@ jobs:
     name: Helm chart
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: azure/setup-helm@v4
       - name: Lint
         run: helm lint --strict deploy/helm/trovr -f deploy/helm/trovr/ci/example-values.yaml
@@ -96,7 +96,7 @@ jobs:
           - name: web
             context: frontend
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Image name
         id: image
         # Registry names must be lowercase; the owner may not be.
