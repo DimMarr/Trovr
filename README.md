@@ -93,6 +93,9 @@ The API reads its configuration from environment variables.
 | `APP__AUTH_RATE_LIMIT_PER_MINUTE` | `10` | Sign-in and registration attempts a client IP regains per minute; beyond the burst the API answers `429` with `Retry-After`. Counted in memory by each replica, so N replicas allow up to N times this |
 | `APP__AUTH_RATE_LIMIT_BURST` | `10` | Attempts a client IP may make in a row before being limited |
 | `APP__TRUSTED_PROXY_HOPS` | `0` (`1` in docker-compose; `1`, or `2` with the ingress, in the Helm chart) | Reverse proxies in front of the API that append to `X-Forwarded-For`. `0` identifies clients by the connection's peer address; `n` uses the `n`-th address from the right of `X-Forwarded-For`. Only set it when the API is unreachable except through those proxies, or clients can forge their address |
+| `APP__PENDING_UPLOAD_TTL_SECONDS` | `86400` | How long an upload may stay unconfirmed before its object is deleted; at least `APP__UPLOAD_URL_TTL_SECONDS`, and long enough for the largest PUT to finish |
+| `APP__UPLOAD_SWEEP_INTERVAL_SECONDS` | `300` | How often expired unconfirmed uploads (and objects a purge failed to delete) are removed from storage; safe with several replicas |
+| `APP__USER_QUOTA_BYTES` | — (unlimited) | Most bytes each user may store: the versions they uploaded, trash included, plus their pending uploads |
 
 Generate a key pair for internal sign-in with:
 

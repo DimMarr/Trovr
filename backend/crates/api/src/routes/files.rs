@@ -3,7 +3,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use trovr_auth::AuthenticatedUser;
-use trovr_metadata::{NewContent, NewFile, Node, Role};
+use trovr_metadata::{MetadataError, NewContent, NewFile, Node, Role};
 use trovr_storage::{ObjectInfo, ObjectStorage};
 use uuid::Uuid;
 
@@ -45,7 +45,8 @@ pub(crate) struct DownloadQuery {
     version_id: Option<Uuid>,
 }
 
-/// Step 1 of an upload: presign a PUT the browser sends straight to storage.
+/// Step 1 of an upload: presign a PUT the browser sends straight to storage,
+/// and record it as pending until it is confirmed or swept.
 pub(crate) async fn create_upload(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -60,9 +61,25 @@ pub(crate) async fn create_upload(
     validate_mime_type(&body.mime_type)?;
 
     let storage_key = ObjectStorage::new_object_key(user.user_id);
+    // Recorded before presigning: an object can only ever be uploaded under
+    // a key the sweeper knows about.
+    state
+        .nodes
+        .register_upload(
+            &storage_key,
+            user.user_id,
+            body.size_bytes,
+            state.settings.pending_upload_ttl,
+        )
+        .await?;
     let request = state
         .storage
-        .presign_upload(&storage_key, &body.mime_type, state.settings.upload_url_ttl)
+        .presign_upload(
+            &storage_key,
+            &body.mime_type,
+            body.size_bytes,
+            state.settings.upload_url_ttl,
+        )
         .await?;
 
     Ok((
@@ -190,8 +207,10 @@ pub(crate) async fn presign_download(
     ))
 }
 
-/// Checks that `storage_key` is one of the caller's uploads, that it really
-/// was uploaded, and that it fits the size limit (deleting it otherwise).
+/// Checks that `storage_key` is one of the caller's pending uploads, that it
+/// really was uploaded, and that it has the declared size and fits the size
+/// limit (deleting it otherwise). Recording it then consumes the pending
+/// upload.
 async fn uploaded_object(
     state: &AppState,
     user: &AuthenticatedUser,
@@ -205,6 +224,11 @@ async fn uploaded_object(
         ));
     }
 
+    let pending = state
+        .nodes
+        .pending_upload(storage_key, user.user_id)
+        .await?;
+
     let object = state.storage.head(storage_key).await?.ok_or_else(|| {
         ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -213,14 +237,19 @@ async fn uploaded_object(
         )
     })?;
 
-    if object.size_bytes > state.settings.max_upload_bytes {
-        if let Err(err) = state.storage.delete(&[storage_key.to_string()]).await {
-            tracing::warn!(error = %err, storage_key, "failed to delete an oversized upload");
-        }
-        return Err(too_large(state.settings.max_upload_bytes));
+    // The size is signed into the PUT, so a mismatch means the backend
+    // ignored it; the pending upload stays, for a retry or the sweeper.
+    let error = if object.size_bytes > state.settings.max_upload_bytes {
+        too_large(state.settings.max_upload_bytes)
+    } else if object.size_bytes != pending.size_bytes {
+        MetadataError::UploadSizeMismatch.into()
+    } else {
+        return Ok(object);
+    };
+    if let Err(err) = state.storage.delete(&[storage_key.to_string()]).await {
+        tracing::warn!(error = %err, storage_key, "failed to delete a rejected upload");
     }
-
-    Ok(object)
+    Err(error)
 }
 
 fn too_large(max_upload_bytes: i64) -> ApiError {

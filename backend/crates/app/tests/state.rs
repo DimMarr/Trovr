@@ -27,6 +27,9 @@ fn config(auth_mode: AuthMode) -> AppConfig {
         auth_rate_limit_per_minute: std::num::NonZeroU32::new(10).unwrap(),
         auth_rate_limit_burst: std::num::NonZeroU32::new(10).unwrap(),
         trusted_proxy_hops: 0,
+        pending_upload_ttl_seconds: 600,
+        upload_sweep_interval_seconds: 60,
+        user_quota_bytes: Some(4096),
     }
 }
 
@@ -78,6 +81,25 @@ async fn settings_are_mapped_from_the_configuration() {
     assert_eq!(state.settings.max_upload_bytes, 1024);
     assert_eq!(state.settings.upload_url_ttl.as_secs(), 120);
     assert_eq!(state.settings.download_url_ttl.as_secs(), 30);
+    assert_eq!(state.settings.pending_upload_ttl.as_secs(), 600);
+    assert_eq!(state.nodes.user_quota(), Some(4096));
+}
+
+#[tokio::test]
+async fn pending_uploads_must_outlive_their_upload_urls() {
+    let mut config = config(AuthMode::Internal);
+    config.pending_upload_ttl_seconds = config.upload_url_ttl_seconds - 1;
+
+    let error = trovr::build_state(&config, lazy_pool())
+        .err()
+        .expect("a pending TTL shorter than the URL TTL must fail");
+
+    assert!(
+        error
+            .to_string()
+            .contains("APP__PENDING_UPLOAD_TTL_SECONDS"),
+        "{error}"
+    );
 }
 
 #[tokio::test]

@@ -6,7 +6,8 @@ use crate::validation::validate_content;
 use crate::{FileVersion, MetadataError, NewContent, Node, NodeStore, NodeType};
 
 impl NodeStore {
-    /// Records newly uploaded content as the file's next, now current, version.
+    /// Records `created_by`'s pending upload `content` as the file's next,
+    /// now current, version.
     pub async fn add_version(
         &self,
         node_id: Uuid,
@@ -25,6 +26,7 @@ impl NodeStore {
             .await?;
 
         fetch_live_file(&mut *tx, node_id).await?;
+        self.claim_upload(&mut tx, created_by, &content).await?;
 
         let version = sqlx::query_as::<_, FileVersion>(
             "INSERT INTO file_versions (node_id, version_number, storage_key, size_bytes, checksum_sha256, created_by) \

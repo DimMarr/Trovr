@@ -38,6 +38,12 @@ api:
     # (the web pod's nginx), or 2 when ingress.enabled. Add one per extra
     # proxy in front, such as a cloud load balancer.
     APP__TRUSTED_PROXY_HOPS: ""
+    # Unconfirmed uploads are deleted after this long (at least the upload
+    # URL lifetime), by a sweep every APP__UPLOAD_SWEEP_INTERVAL_SECONDS.
+    APP__PENDING_UPLOAD_TTL_SECONDS: "86400"
+    APP__UPLOAD_SWEEP_INTERVAL_SECONDS: "300"
+    # Most bytes each user may store; empty means unlimited.
+    APP__USER_QUOTA_BYTES: ""
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []

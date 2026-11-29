@@ -10,8 +10,7 @@ async fn list_root_returns_folders_first_then_files_for_that_owner_only() {
     let alice = insert_user(&db.pool, "alice").await;
     let bob = insert_user(&db.pool, "bob").await;
 
-    db.store
-        .create_file(new_file(alice, None, "a.txt", "k1"))
+    db.create_file(new_file(alice, None, "a.txt", "k1"))
         .await
         .unwrap();
     db.store.create_folder(alice, None, "photos").await.unwrap();
@@ -45,7 +44,6 @@ async fn nested_folders_are_listed_and_have_a_root_first_path() {
         .await
         .unwrap();
     let file = db
-        .store
         .create_file(new_file(alice, Some(child.id), "notes.txt", "k1"))
         .await
         .unwrap();
@@ -78,7 +76,7 @@ async fn create_file_records_its_first_version_atomically() {
         size_bytes: 1234,
         checksum_sha256: Some("abc123".to_string()),
     };
-    let node = db.store.create_file(input).await.unwrap();
+    let node = db.create_file(input).await.unwrap();
 
     assert_eq!(node.node_type, NodeType::File);
     assert_eq!(node.size_bytes, 1234);
@@ -115,7 +113,6 @@ async fn duplicate_name_in_the_same_folder_is_a_name_conflict() {
     assert!(matches!(folder_again, Err(MetadataError::NameConflict)));
 
     let file_with_same_name = db
-        .store
         .create_file(new_file(alice, Some(parent.id), "dup", "k1"))
         .await;
     assert!(matches!(
@@ -158,7 +155,6 @@ async fn a_file_cannot_be_used_as_a_parent() {
     let db = start_store().await;
     let alice = insert_user(&db.pool, "alice").await;
     let file = db
-        .store
         .create_file(new_file(alice, None, "a.txt", "k1"))
         .await
         .unwrap();
@@ -205,14 +201,14 @@ async fn invalid_input_is_rejected_before_touching_the_database() {
     let mut negative_size = new_file(alice, None, "a.txt", "k1");
     negative_size.content.size_bytes = -5;
     assert!(matches!(
-        db.store.create_file(negative_size).await,
+        db.create_file(negative_size).await,
         Err(MetadataError::InvalidContent(_))
     ));
 
     let mut no_mime = new_file(alice, None, "a.txt", "k1");
     no_mime.mime_type = String::new();
     assert!(matches!(
-        db.store.create_file(no_mime).await,
+        db.create_file(no_mime).await,
         Err(MetadataError::InvalidContent(_))
     ));
 

@@ -53,6 +53,14 @@ fn default_auth_rate_limit_burst() -> NonZeroU32 {
     NonZeroU32::new(10).unwrap()
 }
 
+fn default_pending_upload_ttl_seconds() -> u64 {
+    86_400
+}
+
+fn default_upload_sweep_interval_seconds() -> u64 {
+    300
+}
+
 #[derive(Clone, Deserialize)]
 pub struct AppConfig {
     pub bind_addr: String,
@@ -97,6 +105,16 @@ pub struct AppConfig {
     /// `X-Forwarded-For`; 0 identifies clients by the socket peer address.
     #[serde(default)]
     pub trusted_proxy_hops: usize,
+    /// How long an upload may stay unconfirmed before it is deleted; must
+    /// cover the upload URL lifetime plus the time a large PUT takes.
+    #[serde(default = "default_pending_upload_ttl_seconds")]
+    pub pending_upload_ttl_seconds: u64,
+    /// How often expired pending uploads are deleted from storage.
+    #[serde(default = "default_upload_sweep_interval_seconds")]
+    pub upload_sweep_interval_seconds: u64,
+    /// Most bytes each user may store (file versions and pending uploads);
+    /// `None` means unlimited.
+    pub user_quota_bytes: Option<i64>,
 }
 
 impl std::fmt::Debug for AppConfig {
@@ -127,6 +145,15 @@ impl std::fmt::Debug for AppConfig {
             )
             .field("auth_rate_limit_burst", &self.auth_rate_limit_burst)
             .field("trusted_proxy_hops", &self.trusted_proxy_hops)
+            .field(
+                "pending_upload_ttl_seconds",
+                &self.pending_upload_ttl_seconds,
+            )
+            .field(
+                "upload_sweep_interval_seconds",
+                &self.upload_sweep_interval_seconds,
+            )
+            .field("user_quota_bytes", &self.user_quota_bytes)
             .finish()
     }
 }
@@ -147,7 +174,9 @@ impl AppConfig {
     /// `APP__S3_FORCE_PATH_STYLE`, `APP__AUTH_ALLOW_REGISTRATION`,
     /// `APP__MAX_UPLOAD_BYTES`, `APP__UPLOAD_URL_TTL_SECONDS`,
     /// `APP__DOWNLOAD_URL_TTL_SECONDS`, `APP__AUTH_RATE_LIMIT_PER_MINUTE`,
-    /// `APP__AUTH_RATE_LIMIT_BURST`, `APP__TRUSTED_PROXY_HOPS`.
+    /// `APP__AUTH_RATE_LIMIT_BURST`, `APP__TRUSTED_PROXY_HOPS`,
+    /// `APP__PENDING_UPLOAD_TTL_SECONDS`, `APP__UPLOAD_SWEEP_INTERVAL_SECONDS`,
+    /// `APP__USER_QUOTA_BYTES`.
     pub fn from_env() -> Result<Self, ConfigError> {
         let settings = config::Config::builder()
             .set_default("log_format", "pretty")?
@@ -170,6 +199,14 @@ impl AppConfig {
                 default_auth_rate_limit_burst().get(),
             )?
             .set_default("trusted_proxy_hops", 0)?
+            .set_default(
+                "pending_upload_ttl_seconds",
+                default_pending_upload_ttl_seconds(),
+            )?
+            .set_default(
+                "upload_sweep_interval_seconds",
+                default_upload_sweep_interval_seconds(),
+            )?
             .add_source(config::Environment::default().prefix("APP").separator("__"))
             .build()?;
 
@@ -206,6 +243,9 @@ mod tests {
             std::env::remove_var("APP__AUTH_RATE_LIMIT_PER_MINUTE");
             std::env::remove_var("APP__AUTH_RATE_LIMIT_BURST");
             std::env::remove_var("APP__TRUSTED_PROXY_HOPS");
+            std::env::remove_var("APP__PENDING_UPLOAD_TTL_SECONDS");
+            std::env::remove_var("APP__UPLOAD_SWEEP_INTERVAL_SECONDS");
+            std::env::remove_var("APP__USER_QUOTA_BYTES");
         }
     }
 
@@ -242,6 +282,9 @@ mod tests {
             std::env::set_var("APP__AUTH_RATE_LIMIT_PER_MINUTE", "5");
             std::env::set_var("APP__AUTH_RATE_LIMIT_BURST", "3");
             std::env::set_var("APP__TRUSTED_PROXY_HOPS", "2");
+            std::env::set_var("APP__PENDING_UPLOAD_TTL_SECONDS", "3600");
+            std::env::set_var("APP__UPLOAD_SWEEP_INTERVAL_SECONDS", "60");
+            std::env::set_var("APP__USER_QUOTA_BYTES", "10737418240");
         }
 
         let config = AppConfig::from_env().expect("config should load");
@@ -277,6 +320,9 @@ mod tests {
         assert_eq!(config.auth_rate_limit_per_minute.get(), 5);
         assert_eq!(config.auth_rate_limit_burst.get(), 3);
         assert_eq!(config.trusted_proxy_hops, 2);
+        assert_eq!(config.pending_upload_ttl_seconds, 3600);
+        assert_eq!(config.upload_sweep_interval_seconds, 60);
+        assert_eq!(config.user_quota_bytes, Some(10_737_418_240));
 
         clear_env();
     }
@@ -304,6 +350,9 @@ mod tests {
         assert_eq!(config.auth_rate_limit_per_minute.get(), 10);
         assert_eq!(config.auth_rate_limit_burst.get(), 10);
         assert_eq!(config.trusted_proxy_hops, 0);
+        assert_eq!(config.pending_upload_ttl_seconds, 86_400);
+        assert_eq!(config.upload_sweep_interval_seconds, 300);
+        assert_eq!(config.user_quota_bytes, None);
 
         clear_env();
     }

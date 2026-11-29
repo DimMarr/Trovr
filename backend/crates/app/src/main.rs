@@ -1,6 +1,9 @@
 use std::net::SocketAddr;
+use std::time::Duration;
 
-use trovr::{build_state, health_check, init_tracing, run_migrations, shutdown_signal};
+use trovr::{
+    build_state, health_check, init_tracing, run_migrations, shutdown_signal, spawn_upload_sweeper,
+};
 use trovr_config::AppConfig;
 
 #[tokio::main]
@@ -20,6 +23,10 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("migrations applied and database reachable");
 
     let state = build_state(&config, pool)?;
+    let sweeper = spawn_upload_sweeper(
+        state.clone(),
+        Duration::from_secs(config.upload_sweep_interval_seconds),
+    );
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
 
@@ -28,6 +35,7 @@ async fn main() -> anyhow::Result<()> {
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
+    sweeper.abort();
 
     Ok(())
 }

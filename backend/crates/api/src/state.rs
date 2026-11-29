@@ -21,6 +21,8 @@ pub struct ApiSettings {
     /// Reverse proxies in front of the API whose `X-Forwarded-For` entries
     /// are trusted to name the client; 0 uses the socket peer address.
     pub trusted_proxy_hops: usize,
+    /// How long an upload may stay unconfirmed before the sweeper deletes it.
+    pub pending_upload_ttl: Duration,
 }
 
 #[derive(Clone)]

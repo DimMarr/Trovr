@@ -36,6 +36,7 @@ pub struct TestOptions {
     pub internal_auth: bool,
     pub oidc_issuer: Option<String>,
     pub garage: bool,
+    pub user_quota: Option<i64>,
 }
 
 impl Default for TestOptions {
@@ -50,10 +51,12 @@ impl Default for TestOptions {
                 auth_rate_limit_per_minute: NonZeroU32::new(1000).unwrap(),
                 auth_rate_limit_burst: NonZeroU32::new(1000).unwrap(),
                 trusted_proxy_hops: 0,
+                pending_upload_ttl: Duration::from_secs(600),
             },
             internal_auth: true,
             oidc_issuer: None,
             garage: false,
+            user_quota: None,
         }
     }
 }
@@ -116,7 +119,7 @@ impl TestApp {
 
         let state = AppState {
             pool: pool.clone(),
-            nodes: NodeStore::new(pool),
+            nodes: NodeStore::new(pool).with_user_quota(options.user_quota),
             storage: ObjectStorage::new(&storage_config),
             internal_auth,
             oidc_auth,
@@ -269,20 +272,28 @@ impl TestApp {
     }
 
     pub async fn put_presigned(&self, upload: &Value, content: &[u8]) {
-        let mut request = self.http.put(upload["url"].as_str().expect("upload url"));
-        for (name, value) in upload["headers"].as_object().expect("upload headers") {
-            request = request.header(name, value.as_str().expect("header value"));
-        }
-        let response = request
-            .body(content.to_vec())
-            .send()
-            .await
-            .expect("storage should answer");
+        let response = self.try_put_presigned(upload, content).await;
         assert!(
             response.status().is_success(),
             "upload to storage failed: {}",
             response.status()
         );
+    }
+
+    /// PUTs like a browser: with every presigned header but Content-Length,
+    /// which browsers compute from the body and refuse to let scripts set.
+    pub async fn try_put_presigned(&self, upload: &Value, content: &[u8]) -> reqwest::Response {
+        let mut request = self.http.put(upload["url"].as_str().expect("upload url"));
+        for (name, value) in upload["headers"].as_object().expect("upload headers") {
+            if !name.eq_ignore_ascii_case("content-length") {
+                request = request.header(name, value.as_str().expect("header value"));
+            }
+        }
+        request
+            .body(content.to_vec())
+            .send()
+            .await
+            .expect("storage should answer")
     }
 
     /// Uploads and confirms a file; returns the created node as JSON.

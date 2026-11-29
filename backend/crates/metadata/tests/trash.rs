@@ -16,7 +16,6 @@ async fn trash_hides_node_and_descendants() {
         .await
         .unwrap();
     let file = db
-        .store
         .create_file(new_file(alice, Some(sub.id), "a.txt", "k1"))
         .await
         .unwrap();
@@ -56,7 +55,7 @@ async fn trash_hides_node_and_descendants() {
         Err(MetadataError::NotFound)
     ));
     assert!(matches!(
-        db.store.add_version(file.id, alice, content("k2", 1)).await,
+        db.add_version(file.id, alice, content("k2", 1)).await,
         Err(MetadataError::NotFound)
     ));
 
@@ -88,7 +87,6 @@ async fn restore_brings_back_the_whole_subtree() {
     let alice = insert_user(&db.pool, "alice").await;
     let folder = db.store.create_folder(alice, None, "folder").await.unwrap();
     let file = db
-        .store
         .create_file(new_file(alice, Some(folder.id), "a.txt", "k1"))
         .await
         .unwrap();
@@ -107,7 +105,6 @@ async fn recreating_a_trashed_name_is_allowed() {
     let alice = insert_user(&db.pool, "alice").await;
     let folder = db.store.create_folder(alice, None, "folder").await.unwrap();
     let old = db
-        .store
         .create_file(new_file(alice, Some(folder.id), "report.pdf", "old"))
         .await
         .unwrap();
@@ -120,8 +117,7 @@ async fn recreating_a_trashed_name_is_allowed() {
     db.store.trash(old.id).await.unwrap();
     db.store.trash(old_root.id).await.unwrap();
 
-    db.store
-        .create_file(new_file(alice, Some(folder.id), "report.pdf", "new"))
+    db.create_file(new_file(alice, Some(folder.id), "report.pdf", "new"))
         .await
         .expect("a trashed node must not block its name");
     db.store
@@ -145,7 +141,6 @@ async fn restoring_a_child_of_a_trashed_folder_requires_restoring_the_parent() {
     let alice = insert_user(&db.pool, "alice").await;
     let folder = db.store.create_folder(alice, None, "folder").await.unwrap();
     let file = db
-        .store
         .create_file(new_file(alice, Some(folder.id), "a.txt", "k1"))
         .await
         .unwrap();
@@ -191,12 +186,10 @@ async fn purge_deletes_subtree_and_returns_all_storage_keys() {
     let alice = insert_user(&db.pool, "alice").await;
     let folder = db.store.create_folder(alice, None, "folder").await.unwrap();
     let a = db
-        .store
         .create_file(new_file(alice, Some(folder.id), "a.txt", "a-v1"))
         .await
         .unwrap();
-    db.store
-        .add_version(a.id, alice, content("a-v2", 7))
+    db.add_version(a.id, alice, content("a-v2", 7))
         .await
         .unwrap();
     let sub = db
@@ -204,12 +197,10 @@ async fn purge_deletes_subtree_and_returns_all_storage_keys() {
         .create_folder(alice, Some(folder.id), "sub")
         .await
         .unwrap();
-    db.store
-        .create_file(new_file(alice, Some(sub.id), "b.txt", "b-v1"))
+    db.create_file(new_file(alice, Some(sub.id), "b.txt", "b-v1"))
         .await
         .unwrap();
     let kept = db
-        .store
         .create_file(new_file(alice, None, "kept.txt", "kept-v1"))
         .await
         .unwrap();
