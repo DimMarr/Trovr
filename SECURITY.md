@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Trovr is pre-1.0 and has no stable release yet. Security fixes land on `main` and ship in the images published from it (`ghcr.io/dimmarr/trovr-api:main`, `ghcr.io/dimmarr/trovr-web:main`). Once versioned releases exist, the latest minor release will receive fixes.
+Trovr is pre-1.0. Security fixes land on `main` (images tagged `main`) and in the next release; only the latest minor release (`0.x`) receives fixes. See the [changelog](CHANGELOG.md).
 
 ## Reporting a vulnerability
 
