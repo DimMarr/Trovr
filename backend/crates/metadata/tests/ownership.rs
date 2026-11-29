@@ -15,7 +15,6 @@ async fn nested_nodes_belong_to_the_owner_of_their_tree() {
         .await
         .unwrap();
     let file = db
-        .store
         .create_file(new_file(bob, Some(folder.id), "a.txt", "k1"))
         .await
         .unwrap();
@@ -34,7 +33,6 @@ async fn root_nodes_belong_to_their_creator() {
 
     let folder = db.store.create_folder(bob, None, "mine").await.unwrap();
     let file = db
-        .store
         .create_file(new_file(bob, None, "a.txt", "k1"))
         .await
         .unwrap();
@@ -52,7 +50,6 @@ async fn moving_into_another_tree_hands_the_whole_subtree_over() {
     let bobs = db.store.create_folder(bob, None, "bobs").await.unwrap();
     let moved = db.store.create_folder(alice, None, "moved").await.unwrap();
     let inner = db
-        .store
         .create_file(new_file(alice, Some(moved.id), "a.txt", "k1"))
         .await
         .unwrap();
