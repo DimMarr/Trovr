@@ -8,7 +8,7 @@
 **A self-hostable, cloud-native file drive.** Store and organize files in folders, keep every version, share with people or through public links — on your own PostgreSQL and any S3-compatible object storage.
 
 > [!WARNING]
-> Trovr is **pre-1.0 and under active development**. There is no tagged release yet, the API and database schema may still change, and known security issues are tracked in the [issue tracker](https://github.com/DimMarr/Trovr/issues?q=is%3Aissue%20state%3Aopen%20label%3Asecurity). Do not rely on it as the only copy of important data yet.
+> Trovr is **pre-1.0 and under active development**. Releases are listed in the [changelog](CHANGELOG.md); until 1.0 the API, configuration and database schema may still change between minor versions, and known security issues are tracked in the [issue tracker](https://github.com/DimMarr/Trovr/issues?q=is%3Aissue%20state%3Aopen%20label%3Asecurity). Do not rely on it as the only copy of important data yet.
 
 - **Stateless and horizontally scalable**: one Rust binary, all state in PostgreSQL (metadata) and object storage (bytes). Any replica can serve any request.
 - **Direct-to-storage transfers**: browsers upload and download through presigned URLs; file bytes never go through the API.
