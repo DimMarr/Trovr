@@ -42,3 +42,15 @@ pub async fn find_users_by_ids(pool: &PgPool, ids: &[Uuid]) -> Result<Vec<UserPr
 
     Ok(users)
 }
+
+/// The profile of an active user, or `None` when the account is unknown or
+/// deactivated.
+pub async fn find_active_user(pool: &PgPool, id: Uuid) -> Result<Option<UserProfile>, AuthError> {
+    let user = sqlx::query_as::<_, UserProfile>(
+        "SELECT id, email, display_name FROM users WHERE id = $1 AND is_active",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(user)
+}

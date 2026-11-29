@@ -1,7 +1,7 @@
 use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
-use trovr_auth::{AuthenticatedUser, TokenValidator};
+use trovr_auth::{AuthenticatedUser, TokenValidator, find_active_user};
 
 use crate::{ApiError, AppState};
 
@@ -33,7 +33,7 @@ fn bearer_token(parts: &Parts) -> Option<&str> {
 async fn authenticate(state: &AppState, token: &str) -> Result<AuthenticatedUser, ApiError> {
     if let Some(internal) = &state.internal_auth {
         match internal.validate(token).await {
-            Ok(user) => return Ok(user),
+            Ok(user) => return current_internal_user(state, user).await,
             Err(err) if state.oidc_auth.is_none() => return Err(err.into()),
             Err(_) => {}
         }
@@ -43,4 +43,21 @@ async fn authenticate(state: &AppState, token: &str) -> Result<AuthenticatedUser
         Some(oidc) => oidc.validate(token).await.map_err(ApiError::from),
         None => Err(ApiError::unauthorized()),
     }
+}
+
+/// Internal tokens are self-contained and live for an hour: re-read the
+/// account so a deactivated user is refused at once and the profile is
+/// current. (OIDC users are re-checked by `OidcValidator` itself.)
+async fn current_internal_user(
+    state: &AppState,
+    user: AuthenticatedUser,
+) -> Result<AuthenticatedUser, ApiError> {
+    let profile = find_active_user(&state.pool, user.user_id)
+        .await?
+        .ok_or_else(ApiError::unauthorized)?;
+    Ok(AuthenticatedUser {
+        email: profile.email,
+        display_name: profile.display_name,
+        ..user
+    })
 }

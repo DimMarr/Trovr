@@ -87,3 +87,37 @@ async fn internal_tokens_are_refused_when_only_oidc_is_enabled() {
 
     assert_eq!(response.status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn internal_tokens_stop_working_when_the_account_is_deactivated() {
+    let app = TestApp::start().await;
+    let alice = app.create_user("alice@example.com").await;
+    assert_eq!(
+        app.get("/api/v1/me", &alice.token).await.status,
+        StatusCode::OK
+    );
+
+    sqlx::query("UPDATE users SET is_active = false WHERE id = $1")
+        .bind(alice.id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+
+    let response = app.get("/api/v1/me", &alice.token).await;
+    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn internal_tokens_carry_the_current_profile() {
+    let app = TestApp::start().await;
+    let alice = app.create_user("alice@example.com").await;
+
+    sqlx::query("UPDATE users SET display_name = 'Alice B.' WHERE id = $1")
+        .bind(alice.id)
+        .execute(&app.state.pool)
+        .await
+        .unwrap();
+
+    let response = app.get("/api/v1/me", &alice.token).await;
+    assert_eq!(response.body["display_name"], "Alice B.");
+}
