@@ -16,8 +16,9 @@ dist/
 .env.*
 !.env.example
 
-# Git worktrees
+# Git worktrees (including Claude Code agent worktrees)
 .worktrees/
+.claude/
 
 # Editor / OS
 .vscode/
