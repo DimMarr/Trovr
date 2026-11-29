@@ -23,12 +23,10 @@ async fn rename_rejects_invalid_and_conflicting_names() {
     let alice = insert_user(&db.pool, "alice").await;
     let parent = db.store.create_folder(alice, None, "parent").await.unwrap();
     let a = db
-        .store
         .create_file(new_file(alice, Some(parent.id), "a.txt", "k1"))
         .await
         .unwrap();
-    db.store
-        .create_file(new_file(alice, Some(parent.id), "b.txt", "k2"))
+    db.create_file(new_file(alice, Some(parent.id), "b.txt", "k2"))
         .await
         .unwrap();
 
@@ -54,7 +52,6 @@ async fn move_into_another_folder_and_back_to_root() {
     let source = db.store.create_folder(alice, None, "source").await.unwrap();
     let target = db.store.create_folder(alice, None, "target").await.unwrap();
     let file = db
-        .store
         .create_file(new_file(alice, Some(source.id), "a.txt", "k1"))
         .await
         .unwrap();
@@ -125,17 +122,14 @@ async fn move_rejects_file_targets_name_clashes_and_unknown_ids() {
     let db = start_store().await;
     let alice = insert_user(&db.pool, "alice").await;
     let target = db.store.create_folder(alice, None, "target").await.unwrap();
-    db.store
-        .create_file(new_file(alice, Some(target.id), "a.txt", "k1"))
+    db.create_file(new_file(alice, Some(target.id), "a.txt", "k1"))
         .await
         .unwrap();
     let other_a = db
-        .store
         .create_file(new_file(alice, None, "a.txt", "k2"))
         .await
         .unwrap();
     let file_target = db
-        .store
         .create_file(new_file(alice, None, "f.txt", "k3"))
         .await
         .unwrap();

@@ -11,11 +11,25 @@ use crate::{MetadataError, NewFile, Node, NodeType};
 #[derive(Debug, Clone)]
 pub struct NodeStore {
     pub(crate) pool: PgPool,
+    /// Most bytes a user may store; `None` means unlimited.
+    pub(crate) user_quota: Option<i64>,
 }
 
 impl NodeStore {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            user_quota: None,
+        }
+    }
+
+    pub fn with_user_quota(mut self, user_quota: Option<i64>) -> Self {
+        self.user_quota = user_quota;
+        self
+    }
+
+    pub fn user_quota(&self) -> Option<i64> {
+        self.user_quota
     }
 
     /// Creates a folder; see [`NewFile::created_by`] for who owns it.
@@ -44,12 +58,15 @@ impl NodeStore {
         Ok(node)
     }
 
+    /// Records the uploader's pending upload `new_file.content` as a new file.
     pub async fn create_file(&self, new_file: NewFile) -> Result<Node, MetadataError> {
         validate_name(&new_file.name)?;
         validate_mime_type(&new_file.mime_type)?;
         validate_content(&new_file.content)?;
 
         let mut tx = self.pool.begin().await?;
+        self.claim_upload(&mut tx, new_file.created_by, &new_file.content)
+            .await?;
 
         if let Some(parent_id) = new_file.parent_id {
             fetch_live_folder(&mut *tx, parent_id).await?;

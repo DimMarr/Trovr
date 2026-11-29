@@ -7,6 +7,7 @@ mod extract;
 mod rate_limit;
 mod routes;
 mod state;
+mod sweep;
 
 use axum::Router;
 use axum::routing::get;
@@ -14,6 +15,7 @@ use tower_http::trace::TraceLayer;
 
 pub use error::ApiError;
 pub use state::{ApiSettings, AppState};
+pub use sweep::{SweepError, sweep_expired_uploads};
 
 pub fn router(state: AppState) -> Router {
     Router::new()

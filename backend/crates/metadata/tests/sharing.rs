@@ -10,7 +10,6 @@ async fn owners_of_a_node_or_any_ancestor_are_owners() {
     let bob = insert_user(&db.pool, "bob").await;
     let folder = db.store.create_folder(alice, None, "folder").await.unwrap();
     let bobs_file = db
-        .store
         .create_file(new_file(bob, Some(folder.id), "bob.txt", "k1"))
         .await
         .unwrap();

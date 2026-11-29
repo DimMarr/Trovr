@@ -121,7 +121,9 @@ async fn garage(container: &ContainerAsync<GenericImage>, args: &[&str]) -> Stri
     stdout
 }
 
-/// Sends a presigned request the way a browser would.
+/// Sends a presigned request the way a browser would: every signed header
+/// except Content-Length, which browsers compute from the body and refuse to
+/// let scripts set.
 pub async fn send(
     http: &reqwest::Client,
     request: &PresignedRequest,
@@ -130,7 +132,9 @@ pub async fn send(
     let method = reqwest::Method::from_bytes(request.method.as_bytes()).expect("valid HTTP method");
     let mut builder = http.request(method, &request.url);
     for (name, value) in &request.headers {
-        builder = builder.header(name, value);
+        if !name.eq_ignore_ascii_case("content-length") {
+            builder = builder.header(name, value);
+        }
     }
     builder
         .body(body)
@@ -142,7 +146,12 @@ pub async fn send(
 pub async fn upload(test: &TestStorage, key: &str, body: &[u8]) {
     let request = test
         .storage
-        .presign_upload(key, "application/octet-stream", Duration::from_secs(60))
+        .presign_upload(
+            key,
+            "application/octet-stream",
+            i64::try_from(body.len()).expect("test bodies are small"),
+            Duration::from_secs(60),
+        )
         .await
         .expect("upload should presign");
     let response = send(&test.http, &request, body.to_vec()).await;

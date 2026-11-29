@@ -27,6 +27,20 @@ impl From<AuthenticatedUser> for UserResponse {
     }
 }
 
+#[derive(Debug, Serialize)]
+pub(crate) struct MeResponse {
+    #[serde(flatten)]
+    pub user: UserResponse,
+    pub storage: StorageResponse,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct StorageResponse {
+    pub used_bytes: i64,
+    /// `None` when storage is unlimited.
+    pub quota_bytes: Option<i64>,
+}
+
 /// Another user, as shown to someone sharing with them.
 #[derive(Debug, Serialize)]
 pub(crate) struct UserSummary {

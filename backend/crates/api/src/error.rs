@@ -86,6 +86,11 @@ impl From<MetadataError> for ApiError {
             MetadataError::NotTrashed => (StatusCode::CONFLICT, "not_trashed"),
             MetadataError::ParentTrashed => (StatusCode::CONFLICT, "parent_trashed"),
             MetadataError::StorageKeyInUse => (StatusCode::CONFLICT, "upload_already_used"),
+            MetadataError::UnknownUpload => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_upload"),
+            MetadataError::UploadSizeMismatch => {
+                (StatusCode::UNPROCESSABLE_ENTITY, "upload_size_mismatch")
+            }
+            MetadataError::QuotaExceeded => (StatusCode::PAYLOAD_TOO_LARGE, "quota_exceeded"),
             MetadataError::Database(_) => return Self::internal(&err),
         };
         Self::new(status, code, err.to_string())

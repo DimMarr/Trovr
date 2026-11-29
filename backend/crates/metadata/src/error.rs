@@ -32,6 +32,12 @@ pub enum MetadataError {
     ParentTrashed,
     #[error("this upload is already recorded as a file version")]
     StorageKeyInUse,
+    #[error("unknown or expired upload")]
+    UnknownUpload,
+    #[error("the uploaded object does not have the declared size")]
+    UploadSizeMismatch,
+    #[error("storage quota exceeded")]
+    QuotaExceeded,
     #[error("database error: {0}")]
     Database(sqlx::Error),
 }

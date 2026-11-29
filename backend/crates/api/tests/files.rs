@@ -166,7 +166,7 @@ async fn confirming_without_uploading_is_refused() {
 }
 
 #[tokio::test]
-async fn oversized_uploads_are_refused_and_deleted() {
+async fn oversized_uploads_are_refused() {
     let app = TestApp::start_with_storage().await;
     let alice = app.create_user("alice@example.com").await;
 
@@ -180,6 +180,7 @@ async fn oversized_uploads_are_refused_and_deleted() {
     assert_eq!(declared_too_big.status, StatusCode::PAYLOAD_TOO_LARGE);
 
     // Lies about its size: declares 10 bytes, PUTs more than the limit.
+    // The declared size is signed into the URL, so storage refuses it.
     let initiated = app
         .post(
             "/api/v1/uploads",
@@ -188,9 +189,16 @@ async fn oversized_uploads_are_refused_and_deleted() {
         )
         .await;
     let oversized = vec![b'x'; usize::try_from(MAX_UPLOAD_BYTES).unwrap() + 1];
-    app.put_presigned(&initiated.body["upload"], &oversized)
+    let response = app
+        .try_put_presigned(&initiated.body["upload"], &oversized)
         .await;
+    assert!(
+        response.status().is_client_error(),
+        "storage accepted {}",
+        response.status()
+    );
     let storage_key = initiated.body["storage_key"].as_str().unwrap();
+    assert_eq!(app.state.storage.head(storage_key).await.unwrap(), None);
 
     let confirmed = app
         .post(
@@ -200,8 +208,8 @@ async fn oversized_uploads_are_refused_and_deleted() {
         )
         .await;
 
-    assert_eq!(confirmed.status, StatusCode::PAYLOAD_TOO_LARGE);
-    assert_eq!(app.state.storage.head(storage_key).await.unwrap(), None);
+    assert_eq!(confirmed.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(confirmed.body["error"]["code"], "upload_missing");
     assert!(
         app.get("/api/v1/nodes", &alice.token)
             .await

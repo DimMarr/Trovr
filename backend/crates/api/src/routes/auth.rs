@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use trovr_auth::InternalValidator;
 
-use crate::dto::UserResponse;
+use crate::dto::{MeResponse, StorageResponse, UserResponse};
 use crate::extract::CurrentUser;
 use crate::{ApiError, AppState};
 
@@ -114,8 +114,19 @@ pub(crate) async fn login(
     }))
 }
 
-pub(crate) async fn me(CurrentUser(user): CurrentUser) -> Json<UserResponse> {
-    Json(user.into())
+/// The signed-in user, with their storage usage and quota.
+pub(crate) async fn me(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+) -> Result<Json<MeResponse>, ApiError> {
+    let used_bytes = state.nodes.storage_usage(user.user_id).await?;
+    Ok(Json(MeResponse {
+        user: user.into(),
+        storage: StorageResponse {
+            used_bytes,
+            quota_bytes: state.nodes.user_quota(),
+        },
+    }))
 }
 
 /// Internal accounts only exist when internal auth is enabled.

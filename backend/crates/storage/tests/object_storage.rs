@@ -15,7 +15,7 @@ async fn presigned_upload_then_head_then_download_round_trips() {
 
     let upload = test
         .storage
-        .presign_upload(&key, "text/plain", Duration::from_secs(60))
+        .presign_upload(&key, "text/plain", 11, Duration::from_secs(60))
         .await
         .unwrap();
     let response = send(&test.http, &upload, b"hello trovr".to_vec()).await;
@@ -68,7 +68,7 @@ async fn upload_without_the_signed_content_type_is_rejected() {
 
     let mut upload = test
         .storage
-        .presign_upload(&key, "image/png", Duration::from_secs(60))
+        .presign_upload(&key, "image/png", 8, Duration::from_secs(60))
         .await
         .unwrap();
     for (name, value) in &mut upload.headers {
@@ -84,13 +84,45 @@ async fn upload_without_the_signed_content_type_is_rejected() {
 }
 
 #[tokio::test]
+async fn upload_of_another_size_than_the_signed_one_is_rejected() {
+    let test = start_storage().await;
+    let key = ObjectStorage::new_object_key(OWNER);
+
+    let upload = test
+        .storage
+        .presign_upload(&key, "text/plain", 4, Duration::from_secs(60))
+        .await
+        .unwrap();
+    assert_eq!(
+        upload
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .map(|(_, value)| value.as_str()),
+        Some("4"),
+        "the declared size must be a signed header"
+    );
+
+    // Like a browser, `send` lets the HTTP client compute Content-Length
+    // from the body instead of copying the signed value.
+    let response = send(&test.http, &upload, b"much more than four bytes".to_vec()).await;
+
+    assert!(
+        response.status().is_client_error(),
+        "a body of another size must be refused, got {}",
+        response.status()
+    );
+    assert_eq!(test.storage.head(&key).await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn expired_upload_urls_are_rejected() {
     let test = start_storage().await;
     let key = ObjectStorage::new_object_key(OWNER);
 
     let upload = test
         .storage
-        .presign_upload(&key, "text/plain", Duration::from_secs(1))
+        .presign_upload(&key, "text/plain", 8, Duration::from_secs(1))
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_secs(2)).await;

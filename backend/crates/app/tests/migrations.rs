@@ -68,6 +68,7 @@ async fn migrations_create_expected_schema() {
             "local_credentials".to_string(),
             "node_permissions".to_string(),
             "nodes".to_string(),
+            "pending_uploads".to_string(),
             "users".to_string(),
         ]
     );

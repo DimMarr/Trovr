@@ -1,12 +1,14 @@
 #![allow(dead_code)]
 
+use std::time::Duration;
+
 use sqlx::PgPool;
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, ImageExt};
 use testcontainers_modules::postgres::Postgres;
 use uuid::Uuid;
 
-use trovr_metadata::{NewContent, NewFile, NodeStore};
+use trovr_metadata::{FileVersion, MetadataError, NewContent, NewFile, Node, NodeStore};
 
 pub struct TestStore {
     pub store: NodeStore,
@@ -41,6 +43,43 @@ pub async fn start_store() -> TestStore {
         store: NodeStore::new(pool.clone()),
         pool,
         _container: container,
+    }
+}
+
+/// How long uploads registered by the helpers below stay pending.
+pub const UPLOAD_TTL: Duration = Duration::from_secs(600);
+
+impl TestStore {
+    /// Registers the pending upload `create_file` requires, then creates the
+    /// file.
+    pub async fn create_file(&self, new_file: NewFile) -> Result<Node, MetadataError> {
+        self.register(new_file.created_by, &new_file.content).await;
+        self.store.create_file(new_file).await
+    }
+
+    /// Registers the pending upload `add_version` requires, then adds it.
+    pub async fn add_version(
+        &self,
+        node_id: Uuid,
+        created_by: Uuid,
+        content: NewContent,
+    ) -> Result<FileVersion, MetadataError> {
+        self.register(created_by, &content).await;
+        self.store.add_version(node_id, created_by, content).await
+    }
+
+    /// Ignores failures (e.g. a key registered twice): the call under test
+    /// reports what matters.
+    async fn register(&self, user_id: Uuid, content: &NewContent) {
+        let _ = self
+            .store
+            .register_upload(
+                &content.storage_key,
+                user_id,
+                content.size_bytes.max(0),
+                UPLOAD_TTL,
+            )
+            .await;
     }
 }
 

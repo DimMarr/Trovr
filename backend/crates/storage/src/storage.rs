@@ -63,11 +63,14 @@ impl ObjectStorage {
     }
 
     /// Presigns a PUT the browser uses to upload `key` directly to storage.
-    /// The content type is signed: the upload must send exactly this value.
+    /// The content type and length are signed: the upload must send exactly
+    /// this type and exactly `content_length` bytes, so a client cannot store
+    /// more than it declared.
     pub async fn presign_upload(
         &self,
         key: &str,
         content_type: &str,
+        content_length: i64,
         expires_in: Duration,
     ) -> Result<PresignedRequest, StorageError> {
         let request = self
@@ -76,6 +79,7 @@ impl ObjectStorage {
             .bucket(&self.bucket)
             .key(key)
             .content_type(content_type)
+            .content_length(content_length)
             .presigned(presigning_config(expires_in)?)
             .await
             .map_err(request_error)?;
@@ -219,7 +223,7 @@ mod tests {
         ));
 
         let upload = storage
-            .presign_upload("objects/abc", "image/png", Duration::from_secs(300))
+            .presign_upload("objects/abc", "image/png", 42, Duration::from_secs(300))
             .await
             .unwrap();
 
@@ -233,6 +237,7 @@ mod tests {
         );
         assert!(upload.url.contains("X-Amz-Expires=300"));
         assert_eq!(header(&upload, "content-type"), Some("image/png"));
+        assert_eq!(header(&upload, "content-length"), Some("42"));
         assert!(
             !upload.url.to_ascii_lowercase().contains("checksum"),
             "a checksum baked into the URL cannot be satisfied by a browser: {}",
@@ -272,6 +277,7 @@ mod tests {
             .presign_upload(
                 "objects/abc",
                 "text/plain",
+                1,
                 Duration::from_secs(8 * 24 * 3600),
             )
             .await;

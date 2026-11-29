@@ -39,7 +39,7 @@ pub(crate) async fn list(
 
 /// Permanently deletes a trashed subtree, then its stored objects. The
 /// database is the source of truth: if storage fails after the purge
-/// committed, the objects are orphaned and logged, not reported.
+/// committed, the objects are queued for the upload sweeper to retry.
 pub(crate) async fn purge(
     State(state): State<AppState>,
     CurrentUser(user): CurrentUser,
@@ -51,9 +51,20 @@ pub(crate) async fn purge(
     if let Err(err) = state.storage.delete(&storage_keys).await {
         tracing::warn!(
             error = %err,
-            orphaned_objects = storage_keys.len(),
-            "failed to delete purged objects from storage"
+            objects = storage_keys.len(),
+            "failed to delete purged objects from storage; queued for a retry"
         );
+        if let Err(err) = state
+            .nodes
+            .schedule_deletion(&storage_keys, user.user_id)
+            .await
+        {
+            tracing::error!(
+                error = %err,
+                orphaned_objects = storage_keys.len(),
+                "failed to queue purged objects for deletion"
+            );
+        }
     }
 
     Ok(StatusCode::NO_CONTENT)

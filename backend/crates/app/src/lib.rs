@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use tokio::task::JoinHandle;
 use tracing_subscriber::EnvFilter;
 use trovr_api::{ApiSettings, AppState};
 use trovr_auth::{InternalValidator, OidcValidator};
@@ -37,6 +38,21 @@ pub fn init_tracing(format: &LogFormat) {
 /// Builds the API state from the configuration: the validators enabled by
 /// `auth_mode`, the node store, and the object storage client.
 pub fn build_state(config: &AppConfig, pool: sqlx::PgPool) -> anyhow::Result<AppState> {
+    // An upload swept while its URL is still valid could be re-sent and
+    // never cleaned up.
+    anyhow::ensure!(
+        config.pending_upload_ttl_seconds >= config.upload_url_ttl_seconds,
+        "APP__PENDING_UPLOAD_TTL_SECONDS must be at least APP__UPLOAD_URL_TTL_SECONDS"
+    );
+    anyhow::ensure!(
+        config.upload_sweep_interval_seconds > 0,
+        "APP__UPLOAD_SWEEP_INTERVAL_SECONDS must be positive"
+    );
+    anyhow::ensure!(
+        config.user_quota_bytes.is_none_or(|quota| quota >= 0),
+        "APP__USER_QUOTA_BYTES must not be negative"
+    );
+
     let internal_auth = match config.auth_mode {
         AuthMode::Internal | AuthMode::Both => Some(Arc::new(
             InternalValidator::new(&config.jwt_private_key_pem, &config.jwt_public_key_pem)
@@ -74,7 +90,7 @@ pub fn build_state(config: &AppConfig, pool: sqlx::PgPool) -> anyhow::Result<App
     });
 
     Ok(AppState {
-        nodes: NodeStore::new(pool.clone()),
+        nodes: NodeStore::new(pool.clone()).with_user_quota(config.user_quota_bytes),
         pool,
         storage,
         internal_auth,
@@ -87,7 +103,25 @@ pub fn build_state(config: &AppConfig, pool: sqlx::PgPool) -> anyhow::Result<App
             auth_rate_limit_per_minute: config.auth_rate_limit_per_minute,
             auth_rate_limit_burst: config.auth_rate_limit_burst,
             trusted_proxy_hops: config.trusted_proxy_hops,
+            pending_upload_ttl: Duration::from_secs(config.pending_upload_ttl_seconds),
         },
+    })
+}
+
+/// Deletes expired pending uploads every `interval`, for as long as the
+/// server runs. Every replica runs one; their sweeps never overlap.
+pub fn spawn_upload_sweeper(state: AppState, interval: Duration) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(interval);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            ticker.tick().await;
+            match trovr_api::sweep_expired_uploads(&state).await {
+                Ok(0) => {}
+                Ok(deleted) => tracing::info!(deleted, "deleted expired pending uploads"),
+                Err(err) => tracing::warn!(error = %err, "failed to sweep expired pending uploads"),
+            }
+        }
     })
 }
 
