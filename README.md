@@ -1,6 +1,14 @@
 # Trovr
 
+[![CI](https://github.com/DimMarr/Trovr/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DimMarr/Trovr/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/backend-Rust-orange.svg)](backend/)
+[![React](https://img.shields.io/badge/frontend-React-61dafb.svg)](frontend/)
+
 **A self-hostable, cloud-native file drive.** Store and organize files in folders, keep every version, share with people or through public links — on your own PostgreSQL and any S3-compatible object storage.
+
+> [!WARNING]
+> Trovr is **pre-1.0 and under active development**. There is no tagged release yet, the API and database schema may still change, and known security issues are tracked in the [issue tracker](https://github.com/DimMarr/Trovr/issues?q=is%3Aissue%20state%3Aopen%20label%3Asecurity). Do not rely on it as the only copy of important data yet.
 
 - **Stateless and horizontally scalable**: one Rust binary, all state in PostgreSQL (metadata) and object storage (bytes). Any replica can serve any request.
 - **Direct-to-storage transfers**: browsers upload and download through presigned URLs; file bytes never go through the API.
@@ -115,12 +123,21 @@ backend/            Rust workspace (crates/, migrations/, .sqlx/ offline query c
 frontend/           React web client
 deploy/compose/     docker-compose helpers (Garage config and init, env generator, smoke test)
 deploy/helm/trovr/  Helm chart
+.github/            CI workflow, Dependabot, issue and pull request templates
 docker-compose.yml  Local stack
 ```
 
+## Not there yet
+
+Trovr deliberately starts small. Not implemented today: full-text or name search, storage quotas, groups, two-factor authentication, password reset and email verification, uploads larger than 5 GiB (multipart), file previews, an admin interface, desktop sync or WebDAV, metrics. Ideas and priorities are discussed in [issues](https://github.com/DimMarr/Trovr/issues) labelled `enhancement`.
+
 ## Contributing
 
-Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md).
+Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). Issues labelled [`good first issue`](https://github.com/DimMarr/Trovr/labels/good%20first%20issue) are a good place to start.
+
+## Security
+
+Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md) — never in a public issue.
 
 ## License
 
