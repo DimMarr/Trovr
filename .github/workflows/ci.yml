@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       # Uses the version pinned by "packageManager" in package.json.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: frontend/package.json
       - uses: actions/setup-node@v5
