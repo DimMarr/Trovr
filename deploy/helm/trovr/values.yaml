@@ -30,6 +30,14 @@ api:
     APP__S3_REGION: us-east-1
     APP__S3_BUCKET: ""
     APP__S3_FORCE_PATH_STYLE: "true"
+    # Sign-in and registration attempts per client IP, counted by each
+    # replica.
+    APP__AUTH_RATE_LIMIT_PER_MINUTE: "10"
+    APP__AUTH_RATE_LIMIT_BURST: "10"
+    # Proxies that append to X-Forwarded-For before the API: empty means 1
+    # (the web pod's nginx), or 2 when ingress.enabled. Add one per extra
+    # proxy in front, such as a cloud load balancer.
+    APP__TRUSTED_PROXY_HOPS: ""
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []

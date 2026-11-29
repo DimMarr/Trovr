@@ -5,13 +5,20 @@ use async_trait::async_trait;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use std::sync::{Arc, LazyLock};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{AuthError, AuthenticatedUser, TokenValidator};
 
 const INTERNAL_ISSUER: &str = "internal";
 const TOKEN_TTL_SECONDS: i64 = 3600;
+
+/// Verified instead of a real hash when the email is unknown, so that a
+/// failed login takes as long whether or not the account exists.
+static DUMMY_PASSWORD_HASH: LazyLock<String> =
+    LazyLock::new(|| hash_password(b"trovr-dummy-password").expect("dummy hash should compute"));
 
 #[derive(Debug, Serialize, Deserialize)]
 struct InternalClaims {
@@ -26,16 +33,36 @@ struct InternalClaims {
 pub struct InternalValidator {
     encoding_key: EncodingKey,
     decoding_key: DecodingKey,
+    /// Argon2 is CPU and memory heavy: at most one hash per core runs at a
+    /// time, the other requests wait instead of starving the runtime.
+    hashing: Arc<Semaphore>,
 }
 
 impl InternalValidator {
     pub fn new(private_key_pem: &str, public_key_pem: &str) -> Result<Self, AuthError> {
         let encoding_key = EncodingKey::from_rsa_pem(private_key_pem.as_bytes())?;
         let decoding_key = DecodingKey::from_rsa_pem(public_key_pem.as_bytes())?;
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
         Ok(Self {
             encoding_key,
             decoding_key,
+            hashing: Arc::new(Semaphore::new(cores)),
         })
+    }
+
+    /// Runs Argon2 work on the blocking thread pool, bounded by `hashing`.
+    async fn run_hashing<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, AuthError> {
+        let _permit = self
+            .hashing
+            .acquire()
+            .await
+            .map_err(|e| AuthError::Hash(e.to_string()))?;
+        tokio::task::spawn_blocking(work)
+            .await
+            .map_err(|e| AuthError::Hash(e.to_string()))
     }
 
     pub async fn create_internal_user(
@@ -46,11 +73,10 @@ impl InternalValidator {
         password: &str,
     ) -> Result<Uuid, AuthError> {
         let email = email.trim().to_lowercase();
-        let salt = SaltString::generate(&mut OsRng);
-        let password_hash = Argon2::default()
-            .hash_password(password.as_bytes(), &salt)
-            .map_err(|e| AuthError::Hash(e.to_string()))?
-            .to_string();
+        let password = password.to_owned();
+        let password_hash = self
+            .run_hashing(move || hash_password(password.as_bytes()))
+            .await??;
 
         let mut tx = pool.begin().await?;
 
@@ -98,14 +124,15 @@ impl InternalValidator {
         .fetch_optional(pool)
         .await?;
 
-        let (user_id, email, display_name, password_hash) =
-            row.ok_or(AuthError::InvalidCredentials)?;
+        let password = password.to_owned();
+        let Some((user_id, email, display_name, password_hash)) = row else {
+            self.run_hashing(move || verify_password(password.as_bytes(), &DUMMY_PASSWORD_HASH))
+                .await??;
+            return Err(AuthError::InvalidCredentials);
+        };
 
-        let parsed_hash =
-            PasswordHash::new(&password_hash).map_err(|e| AuthError::Hash(e.to_string()))?;
-        Argon2::default()
-            .verify_password(password.as_bytes(), &parsed_hash)
-            .map_err(|_| AuthError::InvalidCredentials)?;
+        self.run_hashing(move || verify_password(password.as_bytes(), &password_hash))
+            .await??;
 
         self.issue_token(user_id, &email, &display_name)
     }
@@ -133,6 +160,22 @@ impl InternalValidator {
         let token = encode(&Header::new(Algorithm::RS256), &claims, &self.encoding_key)?;
         Ok(token)
     }
+}
+
+fn hash_password(password: &[u8]) -> Result<String, AuthError> {
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(password, &salt)
+        .map(|hash| hash.to_string())
+        .map_err(|e| AuthError::Hash(e.to_string()))
+}
+
+fn verify_password(password: &[u8], password_hash: &str) -> Result<(), AuthError> {
+    let parsed_hash =
+        PasswordHash::new(password_hash).map_err(|e| AuthError::Hash(e.to_string()))?;
+    Argon2::default()
+        .verify_password(password, &parsed_hash)
+        .map_err(|_| AuthError::InvalidCredentials)
 }
 
 #[async_trait]

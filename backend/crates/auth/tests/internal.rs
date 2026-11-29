@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use sqlx::PgPool;
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, ImageExt};
@@ -164,4 +166,41 @@ async fn creating_the_same_email_twice_is_rejected() {
         .await;
 
     assert!(matches!(duplicate, Err(AuthError::UserAlreadyExists)));
+}
+
+#[tokio::test]
+async fn unknown_emails_take_as_long_as_wrong_passwords() {
+    let (pool, _container) = start_migrated_postgres().await;
+    let validator = InternalValidator::new(TEST_PRIVATE_KEY_PEM, TEST_PUBLIC_KEY_PEM)
+        .expect("validator should build from valid PEM keys");
+    validator
+        .create_internal_user(
+            &pool,
+            "erin@example.com",
+            "Erin",
+            "correct horse battery staple",
+        )
+        .await
+        .expect("user creation should succeed");
+
+    // The fastest of a few attempts filters out scheduling noise.
+    async fn fastest(validator: &InternalValidator, pool: &PgPool, email: &str) -> Duration {
+        let mut fastest = Duration::MAX;
+        for _ in 0..3 {
+            let started = Instant::now();
+            let result = validator.login(pool, email, "wrong password").await;
+            assert!(matches!(result, Err(AuthError::InvalidCredentials)));
+            fastest = fastest.min(started.elapsed());
+        }
+        fastest
+    }
+    let known = fastest(&validator, &pool, "erin@example.com").await;
+    let unknown = fastest(&validator, &pool, "nobody@example.com").await;
+
+    // Without a dummy verification an unknown email answers after a single
+    // indexed query, orders of magnitude faster than an Argon2 check.
+    assert!(
+        unknown * 2 >= known,
+        "unknown email answered in {unknown:?}, wrong password in {known:?}"
+    );
 }

@@ -24,6 +24,9 @@ fn config(auth_mode: AuthMode) -> AppConfig {
         max_upload_bytes: 1024,
         upload_url_ttl_seconds: 120,
         download_url_ttl_seconds: 30,
+        auth_rate_limit_per_minute: std::num::NonZeroU32::new(10).unwrap(),
+        auth_rate_limit_burst: std::num::NonZeroU32::new(10).unwrap(),
+        trusted_proxy_hops: 0,
     }
 }
 

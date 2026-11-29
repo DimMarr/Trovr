@@ -4,6 +4,7 @@ mod access;
 mod dto;
 mod error;
 mod extract;
+mod rate_limit;
 mod routes;
 mod state;
 
@@ -18,7 +19,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(routes::health::live))
         .route("/readyz", get(routes::health::ready))
-        .nest("/api/v1", routes::api())
+        .nest("/api/v1", routes::api(&state.settings))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

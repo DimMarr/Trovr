@@ -1,3 +1,4 @@
+use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,6 +14,13 @@ pub struct ApiSettings {
     pub max_upload_bytes: i64,
     pub upload_url_ttl: Duration,
     pub download_url_ttl: Duration,
+    /// Login and registration attempts a client IP regains per minute.
+    pub auth_rate_limit_per_minute: NonZeroU32,
+    /// Attempts a client IP may make in a row.
+    pub auth_rate_limit_burst: NonZeroU32,
+    /// Reverse proxies in front of the API whose `X-Forwarded-For` entries
+    /// are trusted to name the client; 0 uses the socket peer address.
+    pub trusted_proxy_hops: usize,
 }
 
 #[derive(Clone)]

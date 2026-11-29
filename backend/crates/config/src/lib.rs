@@ -1,3 +1,5 @@
+use std::num::NonZeroU32;
+
 use serde::Deserialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -43,6 +45,14 @@ fn default_download_url_ttl_seconds() -> u64 {
     300
 }
 
+fn default_auth_rate_limit_per_minute() -> NonZeroU32 {
+    NonZeroU32::new(10).unwrap()
+}
+
+fn default_auth_rate_limit_burst() -> NonZeroU32 {
+    NonZeroU32::new(10).unwrap()
+}
+
 #[derive(Clone, Deserialize)]
 pub struct AppConfig {
     pub bind_addr: String,
@@ -77,6 +87,16 @@ pub struct AppConfig {
     pub upload_url_ttl_seconds: u64,
     #[serde(default = "default_download_url_ttl_seconds")]
     pub download_url_ttl_seconds: u64,
+    /// Sign-in and registration attempts a client IP regains per minute.
+    #[serde(default = "default_auth_rate_limit_per_minute")]
+    pub auth_rate_limit_per_minute: NonZeroU32,
+    /// Attempts a client IP may make in a row before being slowed down.
+    #[serde(default = "default_auth_rate_limit_burst")]
+    pub auth_rate_limit_burst: NonZeroU32,
+    /// Number of reverse proxies in front of the API that append to
+    /// `X-Forwarded-For`; 0 identifies clients by the socket peer address.
+    #[serde(default)]
+    pub trusted_proxy_hops: usize,
 }
 
 impl std::fmt::Debug for AppConfig {
@@ -101,6 +121,12 @@ impl std::fmt::Debug for AppConfig {
             .field("max_upload_bytes", &self.max_upload_bytes)
             .field("upload_url_ttl_seconds", &self.upload_url_ttl_seconds)
             .field("download_url_ttl_seconds", &self.download_url_ttl_seconds)
+            .field(
+                "auth_rate_limit_per_minute",
+                &self.auth_rate_limit_per_minute,
+            )
+            .field("auth_rate_limit_burst", &self.auth_rate_limit_burst)
+            .field("trusted_proxy_hops", &self.trusted_proxy_hops)
             .finish()
     }
 }
@@ -120,7 +146,8 @@ impl AppConfig {
     /// `APP__S3_ACCESS_KEY_ID`, `APP__S3_SECRET_ACCESS_KEY`,
     /// `APP__S3_FORCE_PATH_STYLE`, `APP__AUTH_ALLOW_REGISTRATION`,
     /// `APP__MAX_UPLOAD_BYTES`, `APP__UPLOAD_URL_TTL_SECONDS`,
-    /// `APP__DOWNLOAD_URL_TTL_SECONDS`.
+    /// `APP__DOWNLOAD_URL_TTL_SECONDS`, `APP__AUTH_RATE_LIMIT_PER_MINUTE`,
+    /// `APP__AUTH_RATE_LIMIT_BURST`, `APP__TRUSTED_PROXY_HOPS`.
     pub fn from_env() -> Result<Self, ConfigError> {
         let settings = config::Config::builder()
             .set_default("log_format", "pretty")?
@@ -134,6 +161,15 @@ impl AppConfig {
                 "download_url_ttl_seconds",
                 default_download_url_ttl_seconds(),
             )?
+            .set_default(
+                "auth_rate_limit_per_minute",
+                default_auth_rate_limit_per_minute().get(),
+            )?
+            .set_default(
+                "auth_rate_limit_burst",
+                default_auth_rate_limit_burst().get(),
+            )?
+            .set_default("trusted_proxy_hops", 0)?
             .add_source(config::Environment::default().prefix("APP").separator("__"))
             .build()?;
 
@@ -167,6 +203,9 @@ mod tests {
             std::env::remove_var("APP__MAX_UPLOAD_BYTES");
             std::env::remove_var("APP__UPLOAD_URL_TTL_SECONDS");
             std::env::remove_var("APP__DOWNLOAD_URL_TTL_SECONDS");
+            std::env::remove_var("APP__AUTH_RATE_LIMIT_PER_MINUTE");
+            std::env::remove_var("APP__AUTH_RATE_LIMIT_BURST");
+            std::env::remove_var("APP__TRUSTED_PROXY_HOPS");
         }
     }
 
@@ -200,6 +239,9 @@ mod tests {
             std::env::set_var("APP__MAX_UPLOAD_BYTES", "1048576");
             std::env::set_var("APP__UPLOAD_URL_TTL_SECONDS", "120");
             std::env::set_var("APP__DOWNLOAD_URL_TTL_SECONDS", "30");
+            std::env::set_var("APP__AUTH_RATE_LIMIT_PER_MINUTE", "5");
+            std::env::set_var("APP__AUTH_RATE_LIMIT_BURST", "3");
+            std::env::set_var("APP__TRUSTED_PROXY_HOPS", "2");
         }
 
         let config = AppConfig::from_env().expect("config should load");
@@ -232,6 +274,9 @@ mod tests {
         assert_eq!(config.max_upload_bytes, 1_048_576);
         assert_eq!(config.upload_url_ttl_seconds, 120);
         assert_eq!(config.download_url_ttl_seconds, 30);
+        assert_eq!(config.auth_rate_limit_per_minute.get(), 5);
+        assert_eq!(config.auth_rate_limit_burst.get(), 3);
+        assert_eq!(config.trusted_proxy_hops, 2);
 
         clear_env();
     }
@@ -256,6 +301,9 @@ mod tests {
         assert_eq!(config.max_upload_bytes, 5_368_709_120);
         assert_eq!(config.upload_url_ttl_seconds, 900);
         assert_eq!(config.download_url_ttl_seconds, 300);
+        assert_eq!(config.auth_rate_limit_per_minute.get(), 10);
+        assert_eq!(config.auth_rate_limit_burst.get(), 10);
+        assert_eq!(config.trusted_proxy_hops, 0);
 
         clear_env();
     }
@@ -264,6 +312,22 @@ mod tests {
     #[serial]
     fn from_env_errors_when_required_fields_are_missing() {
         clear_env();
+
+        let result = AppConfig::from_env();
+
+        assert!(result.is_err());
+
+        clear_env();
+    }
+
+    #[test]
+    #[serial]
+    fn from_env_rejects_a_zero_rate_limit() {
+        clear_env();
+        set_required_env();
+        unsafe {
+            std::env::set_var("APP__AUTH_RATE_LIMIT_PER_MINUTE", "0");
+        }
 
         let result = AppConfig::from_env();
 

@@ -1,10 +1,13 @@
 #![allow(dead_code)]
 
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use serde_json::{Value, json};
@@ -25,6 +28,8 @@ pub const JWT_PRIVATE_KEY_PEM: &str = include_str!("../fixtures/jwt_private.pem"
 pub const JWT_PUBLIC_KEY_PEM: &str = include_str!("../fixtures/jwt_public.pem");
 pub const PASSWORD: &str = "correct horse battery staple";
 pub const MAX_UPLOAD_BYTES: i64 = 1024;
+/// Peer address of requests that do not pick one.
+pub const DEFAULT_PEER: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1));
 
 pub struct TestOptions {
     pub settings: ApiSettings,
@@ -41,6 +46,10 @@ impl Default for TestOptions {
                 max_upload_bytes: MAX_UPLOAD_BYTES,
                 upload_url_ttl: Duration::from_secs(60),
                 download_url_ttl: Duration::from_secs(60),
+                // High enough that only the rate limiting tests reach it.
+                auth_rate_limit_per_minute: NonZeroU32::new(1000).unwrap(),
+                auth_rate_limit_burst: NonZeroU32::new(1000).unwrap(),
+                trusted_proxy_hops: 0,
             },
             internal_auth: true,
             oidc_issuer: None,
@@ -163,6 +172,31 @@ impl TestApp {
         self.send(request).await
     }
 
+    /// Sends an unauthenticated JSON POST as if it came from `peer`, with an
+    /// optional `X-Forwarded-For` header.
+    pub async fn post_from(
+        &self,
+        peer: IpAddr,
+        forwarded_for: Option<&str>,
+        uri: &str,
+        body: Value,
+    ) -> TestResponse {
+        let mut builder = Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header(CONTENT_TYPE, "application/json");
+        if let Some(forwarded_for) = forwarded_for {
+            builder = builder.header("x-forwarded-for", forwarded_for);
+        }
+        let mut request = builder
+            .body(Body::from(body.to_string()))
+            .expect("request should build");
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::new(peer, 40000)));
+        self.send(request).await
+    }
+
     pub async fn get(&self, uri: &str, token: &str) -> TestResponse {
         self.request(Method::GET, uri, Some(token), None).await
     }
@@ -185,7 +219,17 @@ impl TestApp {
         self.send(request).await
     }
 
-    async fn send(&self, request: Request<Body>) -> TestResponse {
+    async fn send(&self, mut request: Request<Body>) -> TestResponse {
+        // What `into_make_service_with_connect_info` provides in production.
+        if request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .is_none()
+        {
+            request
+                .extensions_mut()
+                .insert(ConnectInfo(SocketAddr::new(DEFAULT_PEER, 40000)));
+        }
         let response = self
             .router
             .clone()

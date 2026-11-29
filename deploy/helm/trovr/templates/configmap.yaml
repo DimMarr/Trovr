@@ -12,8 +12,9 @@ metadata:
     {{- include "trovr.labels" . | nindent 4 }}
 data:
   APP__BIND_ADDR: "0.0.0.0:8080"
+  APP__TRUSTED_PROXY_HOPS: {{ $config.APP__TRUSTED_PROXY_HOPS | default (ternary "2" "1" .Values.ingress.enabled) | toString | quote }}
   {{- range $key, $value := $config }}
-  {{- if ne (toString $value) "" }}
+  {{- if and (ne (toString $value) "") (ne $key "APP__TRUSTED_PROXY_HOPS") }}
   {{ $key }}: {{ toString $value | quote }}
   {{- end }}
   {{- end }}

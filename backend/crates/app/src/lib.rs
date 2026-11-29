@@ -84,6 +84,9 @@ pub fn build_state(config: &AppConfig, pool: sqlx::PgPool) -> anyhow::Result<App
             max_upload_bytes: config.max_upload_bytes,
             upload_url_ttl: Duration::from_secs(config.upload_url_ttl_seconds),
             download_url_ttl: Duration::from_secs(config.download_url_ttl_seconds),
+            auth_rate_limit_per_minute: config.auth_rate_limit_per_minute,
+            auth_rate_limit_burst: config.auth_rate_limit_burst,
+            trusted_proxy_hops: config.trusted_proxy_hops,
         },
     })
 }
