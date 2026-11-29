@@ -47,6 +47,16 @@ web:
       memory: 16Mi
     limits:
       memory: 64Mi
+  # Space-separated origins added to the Content-Security-Policy connect-src: the
+  # object storage browsers upload to and the OIDC issuer. Empty derives them from
+  # api.config (APP__S3_PUBLIC_ENDPOINT_URL, else APP__S3_ENDPOINT_URL, else the AWS
+  # S3 endpoint; plus APP__OIDC_ISSUER_URL). Set it when the provider's token
+  # endpoint lives on another origin than its issuer.
+  cspConnectSrc: ""
+  # Strict-Transport-Security value sent by the web pods, e.g.
+  # "max-age=31536000; includeSubDomains". Empty sends none (it can also be set at
+  # the Ingress). Only for sites served over HTTPS.
+  hsts: ""
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []

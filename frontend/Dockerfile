@@ -15,4 +15,8 @@ COPY nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 ENV TROVR_API_URL=http://trovr-api:8080
+# Space-separated origins added to the CSP connect-src (object storage, OIDC issuer).
+ENV TROVR_CSP_CONNECT_SRC=""
+# Strict-Transport-Security value; empty sends no header.
+ENV TROVR_HSTS=""
 EXPOSE 8080

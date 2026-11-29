@@ -1,8 +1,49 @@
-# Rendered at startup by the image's entrypoint: ${TROVR_API_URL} comes from the environment.
+# Rendered at startup by the image's entrypoint: ${TROVR_*} come from the environment
+# (the Dockerfile gives each one a default, so none is left unrendered).
+
+# Content-Security-Policy, sent by security-headers.conf. connect-src adds the origins
+# the browser calls besides this one: the object storage (presigned uploads) and the
+# OIDC issuer (discovery and token requests). style-src needs 'unsafe-inline' because
+# sonner and Radix (react-remove-scroll) inject <style> elements at runtime; scripts
+# never do. Silent OIDC renewal uses refresh tokens, never an iframe: no frame-src.
+map $host $trovr_csp {
+    default "default-src 'self'; script-src 'self'; connect-src 'self' ${TROVR_CSP_CONNECT_SRC}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+}
+
+# Strict-Transport-Security value, e.g. "max-age=31536000; includeSubDomains".
+# Empty (the default) sends no header: set it only when the site is served over HTTPS.
+map $host $trovr_hsts {
+    default "${TROVR_HSTS}";
+}
+
+# Public link tokens are secrets carried in the URL path (/s/<token> pages and
+# /api/v1/public/<token>/... calls) and in the Referer of requests made from those
+# pages: mask them before they reach the access log.
+map $request_uri $trovr_log_request_uri {
+    "~^/s/[^/?]+(?<rest>.*)$" "/s/<redacted>$rest";
+    "~^/api/v1/public/[^/?]+(?<rest>.*)$" "/api/v1/public/<redacted>$rest";
+    default $request_uri;
+}
+
+map $http_referer $trovr_log_referer {
+    "~^(?<origin>[^:/]+://[^/]+)/s/[^/?#]+(?<rest>.*)$" "$origin/s/<redacted>$rest";
+    # No Referer: "-", as in the default format.
+    "" "-";
+    default $http_referer;
+}
+
+# The image's default "main" format, with the masked request URI and referer.
+log_format trovr '$remote_addr - $remote_user [$time_local] '
+                 '"$request_method $trovr_log_request_uri $server_protocol" '
+                 '$status $body_bytes_sent "$trovr_log_referer" '
+                 '"$http_user_agent" "$http_x_forwarded_for"';
+
 server {
     listen 8080;
     server_name _;
     root /usr/share/nginx/html;
+
+    access_log /var/log/nginx/access.log trovr;
 
     # Only JSON goes through here: file bytes travel between the browser and object storage.
     client_max_body_size 1m;
