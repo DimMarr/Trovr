@@ -1,3 +1,5 @@
+use std::net::SocketAddr;
+
 use trovr::{build_state, health_check, init_tracing, run_migrations, shutdown_signal};
 use trovr_config::AppConfig;
 
@@ -21,7 +23,9 @@ async fn main() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
 
-    axum::serve(listener, trovr_api::router(state))
+    // Peer addresses identify clients for the auth rate limiter.
+    let app = trovr_api::router(state).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 

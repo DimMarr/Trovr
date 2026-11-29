@@ -1,8 +1,12 @@
 mod common;
 
+use std::net::IpAddr;
+use std::num::NonZeroU32;
+
+use axum::http::header::RETRY_AFTER;
 use axum::http::{Method, StatusCode};
 use common::{TestApp, TestOptions, TestResponse};
-use serde_json::json;
+use serde_json::{Value, json};
 
 async fn register(app: &TestApp, email: &str, password: &str, display_name: &str) -> TestResponse {
     app.request(
@@ -181,4 +185,168 @@ async fn auth_config_describes_enabled_sign_in_methods() {
         config.body["oidc"],
         json!({ "issuer": "https://idp.example.com/realms/trovr", "client_id": "trovr" })
     );
+}
+
+/// An app allowing two auth attempts per client, refilled every 30 seconds.
+async fn rate_limited_app(trusted_proxy_hops: usize) -> TestApp {
+    let mut options = TestOptions::default();
+    options.settings.auth_rate_limit_per_minute = NonZeroU32::new(2).unwrap();
+    options.settings.auth_rate_limit_burst = NonZeroU32::new(2).unwrap();
+    options.settings.trusted_proxy_hops = trusted_proxy_hops;
+    TestApp::start_with(options).await
+}
+
+fn wrong_login() -> Value {
+    json!({ "email": "nobody@example.com", "password": "wrong password" })
+}
+
+fn ip(address: &str) -> IpAddr {
+    address.parse().unwrap()
+}
+
+#[tokio::test]
+async fn auth_attempts_are_rate_limited_per_client_ip() {
+    let app = rate_limited_app(0).await;
+    let client = ip("198.51.100.7");
+
+    for _ in 0..2 {
+        let response = app
+            .post_from(client, None, "/api/v1/auth/login", wrong_login())
+            .await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+    }
+
+    let limited = app
+        .post_from(client, None, "/api/v1/auth/login", wrong_login())
+        .await;
+    assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(limited.body["error"]["code"], "rate_limited");
+    let retry_after: u64 = limited.headers[RETRY_AFTER]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=30).contains(&retry_after), "{retry_after}");
+
+    let registration = app
+        .post_from(
+            client,
+            None,
+            "/api/v1/auth/register",
+            json!({ "email": "ivy@example.com", "password": "correct horse battery", "display_name": "Ivy" }),
+        )
+        .await;
+    assert_eq!(
+        registration.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "registration shares the login budget"
+    );
+
+    let other_client = app
+        .post_from(
+            ip("198.51.100.8"),
+            None,
+            "/api/v1/auth/login",
+            wrong_login(),
+        )
+        .await;
+    assert_eq!(other_client.status, StatusCode::UNAUTHORIZED);
+
+    let config = app
+        .request(Method::GET, "/api/v1/auth/config", None, None)
+        .await;
+    assert_eq!(
+        config.status,
+        StatusCode::OK,
+        "other routes are not limited"
+    );
+}
+
+#[tokio::test]
+async fn forwarded_for_is_ignored_unless_proxies_are_trusted() {
+    let app = rate_limited_app(0).await;
+    let proxy = ip("10.0.0.2");
+
+    for client in ["203.0.113.1", "203.0.113.2"] {
+        app.post_from(proxy, Some(client), "/api/v1/auth/login", wrong_login())
+            .await;
+    }
+    let response = app
+        .post_from(
+            proxy,
+            Some("203.0.113.3"),
+            "/api/v1/auth/login",
+            wrong_login(),
+        )
+        .await;
+
+    assert_eq!(response.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn trusted_proxies_identify_clients_by_forwarded_for() {
+    let app = rate_limited_app(1).await;
+    let proxy = ip("10.0.0.2");
+
+    // The proxy appends the address it saw; whatever the client sent before
+    // it is ignored, so a forged header does not escape the limit.
+    for forged in ["1.1.1.1", "2.2.2.2"] {
+        let response = app
+            .post_from(
+                proxy,
+                Some(&format!("{forged}, 203.0.113.1")),
+                "/api/v1/auth/login",
+                wrong_login(),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+    }
+    let limited = app
+        .post_from(
+            proxy,
+            Some("3.3.3.3, 203.0.113.1"),
+            "/api/v1/auth/login",
+            wrong_login(),
+        )
+        .await;
+    assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+
+    let other_client = app
+        .post_from(
+            proxy,
+            Some("203.0.113.2"),
+            "/api/v1/auth/login",
+            wrong_login(),
+        )
+        .await;
+    assert_eq!(other_client.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn ipv6_clients_are_limited_per_64_prefix() {
+    let app = rate_limited_app(0).await;
+
+    for address in ["2001:db8::1", "2001:db8::2"] {
+        app.post_from(ip(address), None, "/api/v1/auth/login", wrong_login())
+            .await;
+    }
+    let same_prefix = app
+        .post_from(
+            ip("2001:db8::ffff"),
+            None,
+            "/api/v1/auth/login",
+            wrong_login(),
+        )
+        .await;
+    let other_prefix = app
+        .post_from(
+            ip("2001:db8:0:1::1"),
+            None,
+            "/api/v1/auth/login",
+            wrong_login(),
+        )
+        .await;
+
+    assert_eq!(same_prefix.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(other_prefix.status, StatusCode::UNAUTHORIZED);
 }

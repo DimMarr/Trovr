@@ -1,7 +1,11 @@
+use std::sync::Arc;
+
 use axum::Router;
+use axum::middleware;
 use axum::routing::{delete, get, post};
 
-use crate::AppState;
+use crate::rate_limit::{self, AuthRateLimiter};
+use crate::{ApiSettings, AppState};
 
 pub(crate) mod auth;
 pub(crate) mod files;
@@ -12,11 +16,18 @@ pub(crate) mod shares;
 pub(crate) mod trash;
 
 /// Routes served under `/api/v1`.
-pub(crate) fn api() -> Router<AppState> {
+pub(crate) fn api(settings: &ApiSettings) -> Router<AppState> {
+    // Both routes run Argon2 for anonymous callers: they share one budget.
+    let auth_limit =
+        middleware::from_fn_with_state(Arc::new(AuthRateLimiter::new(settings)), rate_limit::limit);
+
     Router::new()
         .route("/auth/config", get(auth::config))
-        .route("/auth/register", post(auth::register))
-        .route("/auth/login", post(auth::login))
+        .route(
+            "/auth/register",
+            post(auth::register).layer(auth_limit.clone()),
+        )
+        .route("/auth/login", post(auth::login).layer(auth_limit))
         .route("/me", get(auth::me))
         .route("/nodes", get(nodes::list_root))
         .route("/folders", post(nodes::create_folder))
