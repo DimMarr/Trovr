@@ -196,6 +196,98 @@ async fn editors_cannot_carry_nodes_out() {
 }
 
 #[tokio::test]
+async fn revoked_editors_lose_access_to_what_they_created() {
+    let app = TestApp::start_with_storage().await;
+    let alice = app.create_user("alice@example.com").await;
+    let bob = app.create_user("bob@example.com").await;
+    let shared = folder(&app, &alice, None, "shared").await;
+    share(&app, &shared, &alice, &bob, Role::Editor).await;
+    let bobs_folder = folder(&app, &bob, Some(id(&shared)), "from-bob").await;
+    let bobs_file = app
+        .upload_file(&bob, Some(id(&shared)), "from-bob.txt", b"hi")
+        .await;
+    let created = app
+        .get(&format!("/api/v1/nodes/{}", id(&bobs_folder)), &bob.token)
+        .await;
+    assert_eq!(created.body["role"], "editor", "sharees never own nodes");
+
+    let shared_id = Uuid::parse_str(id(&shared)).unwrap();
+    app.state
+        .nodes
+        .unshare_with_user(shared_id, bob.id)
+        .await
+        .unwrap();
+    folder(&app, &alice, Some(id(&bobs_folder)), "added-later").await;
+
+    for uri in [
+        format!("/api/v1/nodes/{}/children", id(&bobs_folder)),
+        format!("/api/v1/nodes/{}/download", id(&bobs_file)),
+    ] {
+        let response = app.get(&uri, &bob.token).await;
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{uri}");
+    }
+    let link = app
+        .post(
+            &format!("/api/v1/nodes/{}/links", id(&bobs_folder)),
+            &bob.token,
+            json!({}),
+        )
+        .await;
+    assert_eq!(link.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn owners_can_hand_their_nodes_over_to_a_folder_they_edit() {
+    let app = TestApp::start().await;
+    let alice = app.create_user("alice@example.com").await;
+    let bob = app.create_user("bob@example.com").await;
+    let bobs = folder(&app, &bob, None, "bobs").await;
+    share(&app, &bobs, &bob, &alice, Role::Editor).await;
+    let alices = folder(&app, &alice, None, "alices").await;
+
+    let moved = app
+        .post(
+            &format!("/api/v1/nodes/{}/move", id(&alices)),
+            &alice.token,
+            json!({ "parent_id": id(&bobs) }),
+        )
+        .await;
+    assert_eq!(moved.status, StatusCode::OK, "{:?}", moved.body);
+
+    let now = app
+        .get(&format!("/api/v1/nodes/{}", id(&alices)), &alice.token)
+        .await;
+    assert_eq!(now.body["role"], "editor", "ownership moved to bob");
+    let bobs_view = app
+        .get(&format!("/api/v1/nodes/{}", id(&alices)), &bob.token)
+        .await;
+    assert_eq!(bobs_view.body["role"], "owner");
+}
+
+#[tokio::test]
+async fn editors_cannot_hand_over_nodes_they_do_not_own() {
+    let app = TestApp::start().await;
+    let alice = app.create_user("alice@example.com").await;
+    let bob = app.create_user("bob@example.com").await;
+    let carol = app.create_user("carol@example.com").await;
+    let alices = folder(&app, &alice, None, "alices").await;
+    let item = folder(&app, &alice, Some(id(&alices)), "item").await;
+    let carols = folder(&app, &carol, None, "carols").await;
+    share(&app, &alices, &alice, &bob, Role::Editor).await;
+    share(&app, &carols, &carol, &bob, Role::Editor).await;
+    share(&app, &carols, &carol, &alice, Role::Editor).await;
+
+    let moved = app
+        .post(
+            &format!("/api/v1/nodes/{}/move", id(&item)),
+            &bob.token,
+            json!({ "parent_id": id(&carols) }),
+        )
+        .await;
+    assert_eq!(moved.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn sharees_see_a_truncated_path() {
     let app = TestApp::start().await;
     let alice = app.create_user("alice@example.com").await;

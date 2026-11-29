@@ -88,7 +88,7 @@ pub(crate) async fn create_file(
     let node = state
         .nodes
         .create_file(NewFile {
-            owner_id: user.user_id,
+            created_by: user.user_id,
             parent_id: body.parent_id,
             name: body.name,
             mime_type: object

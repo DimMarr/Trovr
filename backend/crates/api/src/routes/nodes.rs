@@ -125,13 +125,13 @@ pub(crate) async fn move_node(
     Path(node_id): Path<Uuid>,
     Json(body): Json<MoveRequest>,
 ) -> Result<Json<NodeResponse>, ApiError> {
-    let (node, _) = authorize(&state, &user, node_id, Role::Editor).await?;
+    let (node, role) = authorize(&state, &user, node_id, Role::Editor).await?;
     match body.parent_id {
         Some(parent_id) => {
-            authorize(&state, &user, parent_id, Role::Editor).await?;
-            // Never move a node somewhere its owner cannot reach.
-            let owner_role = state.nodes.effective_role(parent_id, node.owner_id).await?;
-            if owner_role < Some(Role::Editor) {
+            let (parent, _) = authorize(&state, &user, parent_id, Role::Editor).await?;
+            // Moving into another owner's tree hands the node over to them
+            // (see `NodeStore::move_node`): only its owner may give it away.
+            if parent.owner_id != node.owner_id && role != Role::Owner {
                 return Err(ApiError::forbidden());
             }
         }

@@ -15,7 +15,11 @@ pub struct Node {
     #[sqlx(rename = "type")]
     pub node_type: NodeType,
     pub name: String,
+    /// The owner of the node's tree: of the node itself when it is at a root,
+    /// else inherited from its parent. Never a sharee.
     pub owner_id: Uuid,
+    /// Who created the node; informational only, grants nothing.
+    pub created_by: Uuid,
     pub size_bytes: i64,
     pub mime_type: Option<String>,
     pub current_version_id: Option<Uuid>,
@@ -47,7 +51,9 @@ pub struct NewContent {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewFile {
-    pub owner_id: Uuid,
+    /// The uploader; the file belongs to the owner of `parent_id`'s tree, or
+    /// to the uploader at their root.
+    pub created_by: Uuid,
     pub parent_id: Option<Uuid>,
     pub name: String,
     pub mime_type: String,
