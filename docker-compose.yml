@@ -74,6 +74,8 @@ services:
     image: trovr-web:dev
     environment:
       TROVR_API_URL: http://api:8080
+      # Origins the browser calls besides the web one (CSP connect-src): the storage.
+      TROVR_CSP_CONNECT_SRC: http://localhost:3900
     ports:
       - "8080:8080"
     depends_on:

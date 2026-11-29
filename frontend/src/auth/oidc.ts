@@ -1,4 +1,4 @@
-import { UserManager, WebStorageStateStore } from 'oidc-client-ts'
+import { UserManager, type UserManagerSettings, WebStorageStateStore } from 'oidc-client-ts'
 
 /** The OIDC operations the app needs, so tests can swap the library out. */
 export interface OidcClient {
@@ -17,17 +17,25 @@ export interface OidcSettings {
   client_id: string
 }
 
-export function createOidcClient({ issuer, client_id }: OidcSettings): OidcClient {
+export function userManagerSettings({ issuer, client_id }: OidcSettings): UserManagerSettings {
   const origin = window.location.origin
-  const manager = new UserManager({
+  return {
     authority: issuer,
     client_id,
     redirect_uri: `${origin}/auth/callback`,
+    // Silent renewal only uses refresh tokens. Without this, oidc-client-ts falls back
+    // to a hidden iframe on redirect_uri, which the CSP (frame-src, frame-ancestors)
+    // and X-Frame-Options forbid: an empty value makes it fail fast instead.
+    silent_redirect_uri: '',
     post_logout_redirect_uri: `${origin}/login`,
     scope: 'openid profile email',
     automaticSilentRenew: true,
     userStore: new WebStorageStateStore({ store: window.sessionStorage }),
-  })
+  }
+}
+
+export function createOidcClient(settings: OidcSettings): OidcClient {
+  const manager = new UserManager(userManagerSettings(settings))
 
   return {
     signIn: (next) => manager.signinRedirect({ state: { next } }),

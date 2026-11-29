@@ -100,6 +100,16 @@ openssl pkey -in jwt.pem -pubout -out jwt.pub.pem
 
 The bucket must allow CORS (`GET`, `PUT`) from the web origin, since browsers talk to it directly; for OIDC, the client must be public with PKCE. Both are detailed in the [frontend README](frontend/README.md).
 
+The web image (nginx) reads its own variables:
+
+| Variable | Default | Description |
+|---|---|---|
+| `TROVR_API_URL` | `http://trovr-api:8080` | Where `/api` is proxied |
+| `TROVR_CSP_CONNECT_SRC` | — | Space-separated origins added to the Content-Security-Policy `connect-src`: the object storage as browsers reach it (`APP__S3_PUBLIC_ENDPOINT_URL`) and the OIDC issuer, e.g. `https://s3.example.com https://idp.example.com`. Uploads and SSO are blocked by the browser without them |
+| `TROVR_HSTS` | — (no header) | `Strict-Transport-Security` value, e.g. `max-age=31536000; includeSubDomains`, when served over HTTPS |
+
+Its access log masks public link tokens (`/s/<token>`, `/api/v1/public/<token>/...`); a reverse proxy or ingress controller in front should do the same, see [Access logs and public link tokens](frontend/README.md#access-logs-and-public-link-tokens).
+
 ## Deploying on Kubernetes
 
 A Helm chart lives in [`deploy/helm/trovr`](deploy/helm/trovr). PostgreSQL and the object storage are external.
@@ -112,7 +122,9 @@ helm install trovr ./deploy/helm/trovr \
   --set ingress.enabled=true --set ingress.host=drive.example.com
 ```
 
-`trovr-secrets` holds `APP__DATABASE_URL`, `APP__JWT_PRIVATE_KEY_PEM`, `APP__JWT_PUBLIC_KEY_PEM`, `APP__S3_ACCESS_KEY_ID` and `APP__S3_SECRET_ACCESS_KEY` (or set them under `secrets.*` and let the chart create it). Every `APP__*` setting above goes under `api.config`. The Ingress routes `/api` to the API and everything else to the web client on one host. Pods run as non-root with a read-only root filesystem. See [`values.yaml`](deploy/helm/trovr/values.yaml) for all options.
+`trovr-secrets` holds `APP__DATABASE_URL`, `APP__JWT_PRIVATE_KEY_PEM`, `APP__JWT_PUBLIC_KEY_PEM`, `APP__S3_ACCESS_KEY_ID` and `APP__S3_SECRET_ACCESS_KEY` (or set them under `secrets.*` and let the chart create it). Every `APP__*` setting above goes under `api.config`. The Ingress routes `/api` to the API and everything else to the web client on one host. Pods run as non-root with a read-only root filesystem.
+
+The web pods' Content-Security-Policy allows the storage and OIDC issuer origins derived from `api.config` (`APP__S3_PUBLIC_ENDPOINT_URL`, else `APP__S3_ENDPOINT_URL`, else the AWS S3 endpoint; `APP__OIDC_ISSUER_URL`); override them with `web.cspConnectSrc`. Set `web.hsts` (or HSTS at the Ingress) when serving over HTTPS, and mask public link tokens in the ingress controller's access log: the Ingress sends `/api/v1/public/<token>/...` straight to the API, so those requests never reach the web pods' masked log. See [`values.yaml`](deploy/helm/trovr/values.yaml) for all options.
 
 Images are published to `ghcr.io/dimmarr/trovr-api` and `ghcr.io/dimmarr/trovr-web` for every commit on `main` and every `v*` tag.
 

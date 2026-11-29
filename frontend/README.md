@@ -52,6 +52,33 @@ aws s3api put-bucket-cors --bucket trovr --cors-configuration file://cors.json \
 
 For local development, allow `http://localhost:5173`.
 
+## Security headers and the Content-Security-Policy
+
+The nginx image (`Dockerfile`, `nginx/`) sends `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy` and this Content-Security-Policy on every page and asset:
+
+```
+default-src 'self'; script-src 'self'; connect-src 'self' ${TROVR_CSP_CONNECT_SRC};
+img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self';
+object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+```
+
+- **Scripts** only come from the bundle: no inline script, no `eval`. Keep it that way (no inline `<script>` in `index.html`, no libraries that compile code at runtime).
+- **Styles** need `'unsafe-inline'`: sonner and Radix (react-remove-scroll) inject `<style>` elements at runtime.
+- **connect-src** must list every other origin the browser calls: the object storage (presigned uploads; downloads are plain navigations) and, with OIDC, the issuer (discovery, token and refresh requests). Without them uploads or SSO fail with a CSP error in the browser console.
+- **No frames**: OIDC tokens are renewed with refresh tokens only, never with a hidden iframe.
+
+| Variable                | Default                 | Description                                                                                                            |
+| ----------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `TROVR_API_URL`         | `http://trovr-api:8080` | Where nginx proxies `/api`                                                                                             |
+| `TROVR_CSP_CONNECT_SRC` | empty                   | Space-separated origins added to `connect-src`, e.g. `https://s3.example.com https://idp.example.com`                  |
+| `TROVR_HSTS`            | empty (no header)       | `Strict-Transport-Security` value, e.g. `max-age=31536000; includeSubDomains`; only when the site is served over HTTPS |
+
+## Access logs and public link tokens
+
+A public link's token is its secret, and it sits in URL paths: `/s/<token>` (the page) and `/api/v1/public/<token>/...` (its API calls), plus the `Referer` of requests made from that page. The image's access log masks them (`/s/<redacted>`); nginx error lines about a failing upstream still contain the raw request line.
+
+Any reverse proxy or ingress controller in front of Trovr logs the same paths: configure it to mask them too. With an nginx-based controller, reuse the `map` blocks from [`nginx/default.conf.template`](nginx/default.conf.template) (http level, e.g. ingress-nginx's `http-snippet`) and use the masked variables in its log format (`log-format-upstream`).
+
 ## OIDC (Keycloak or any OIDC provider)
 
 When the server runs with `APP__AUTH_MODE=oidc` or `both`, the client signs in with the Authorization Code flow and PKCE, using the issuer and client id the server exposes. Configure the client in your identity provider as:
